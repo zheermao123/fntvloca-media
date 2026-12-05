@@ -7,6 +7,8 @@ function setActivity(text, percent, cancellable, kind) {
     if (!card) return;
     if (!text) {
         card.classList.remove('open');
+        // 收起时同步复位取消按钮，避免隐藏态下残留可点击状态
+        card.querySelector('#activityCancel').style.display = 'none';
         AppState.activity = null;
         return;
     }
