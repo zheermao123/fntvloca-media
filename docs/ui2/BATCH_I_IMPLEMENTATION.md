@@ -31,8 +31,11 @@
   - 公开库只显示公开 fixture；全链路隐私门禁继续通过。
 - `npm test`：302/302。
 - `renderer:typecheck`、`renderer:build`：通过。
+- 隐私 E2E：通过（profile 隔离，报告写入临时目录）。
 - `git grep` 十条冗余文案：零命中。
-- 打包版 CI/安装验证待补充。
+- CI：run `47465234866` 成功；`FNMedia_3.5.8_win_x64.exe` 139,665,396 字节，SHA256 `8818ADCDEDADB076E81D0A47CF3F5282C9E9BA7615F1A4A23FD0C9035F680306`。
+- 已安装 3.5.8；安装前备份 `C:\Users\Administrator\.fntv-backup-20261205-101053-pre358`。
+- 打包版实测：库维护页标题/描述正确，冗余提示为空；扫描公开源成功且 `added=0`；无运行时异常。
 
 ## 已知影响
 
