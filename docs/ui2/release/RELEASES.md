@@ -37,6 +37,12 @@ Windows x64 SHA256：`04B49E07232562509807B599CDEE6DEB1E084F445DF900247C93C799EE
 
 ## 测试构建备忘（非正式 Release）
 
+### 3.6.4（Batch O：三端视觉统一）
+- 日期：2026-12-05 · 分支：`feature/unified-chrome`（`3d55799`，已合入 `ui2-integration`/`main`）
+- 内容：全平台统一红绿灯窗口栏（Windows/Linux 自绘 12px 三圆点于标题栏最左，悬停 × − +，绑定 close/min/max；macOS 原生红绿灯 + 相同 78px 左边距，无双份）；全局无原生 `<select>`、6px 极细圆角滚动条、字体栈补 `SF Pro Text`、浅色 Apple 状态色（#34c759/#ff3b30/#ff9f0a）；「刮削」Apple 蓝主按钮、「全部影片」区块标题 + 计数胶囊、浅色无海报占位细边框渐变。
+- 验证：`npm test` 321/321；CDP 验收——三圆点颜色 `#ff5f57/#febc2e/#28c840` 精确匹配、左缘 12px、悬停图标显示、旧 `— □ ×` 移除、`select` 数量 0、最大化/还原绑定有效（1400→2560→1400）、浅色占位边框 `rgba(60,60,67,0.1) 1px` + 渐变、控制台 0 报错；双主题截图目视复核。
+- Windows x64：`FNMedia_3.6.4_win_x64.exe` SHA256 `380111CC4B3F1B98BF921470A21F87D7E68B148F598A61B5FA1943B0DDD3B13E`
+
 ### 3.6.3（Batch N：性能与功能补齐）
 - 日期：2026-12-05 · 分支：`feature/perf-batch-n`（`853933b`+修复 `47e48b0`/`b4c9131`/`74fd5a6`，已合入 `ui2-integration`/`main`）
 - 内容：刮削去重延迟 + 图片并发池（默认 4 路）+ AbortSignal；扫描目录级并发池（默认 6）+ 取消；`runInTransaction`（SQLite `BEGIN IMMEDIATE`/回滚/可重入；JSON 防抖合并）+ 联合索引 `idx_items_source_kind`/`idx_shows_source` + 单事务入库；`library-scan-progress`（200ms 节流）、`library:scan-cancel`/`library:scrape-cancel`（AbortController + 状态锁复位）、`library:set-season-watched`（隐私门禁 + 事务批量）、preload `INVOKE_CHANNELS` + `ipcMain.handle`（catalog/show/item/continue 与 send/on 并存）。
