@@ -34,3 +34,12 @@ Windows x64 SHA256：`04B49E07232562509807B599CDEE6DEB1E084F445DF900247C93C799EE
 
 - macOS/Linux 正式资产已完成 CI 构建与上传，但未进行实机运行验收。
 - 测试构建与预览构建不列入正式 Release 记录；其 CI run 与哈希见对应批次文档。
+
+## 测试构建备忘（非正式 Release）
+
+### 3.6.1（Batch L：iOS 风格 classic UI 重写 + 默认壳切换）
+- 日期：2026-12-05 · 分支：`release-3.5.7`
+- 内容：计划二 M1–M4 完整执行；classic 恢复为全环境默认页面（`FNTV_UI_SHELL=react` 显式 opt-in）；preload `titlebar` 插件兼容新 `#toolbar`。
+- 验证：`npm test` 305/305；打包 NSIS 安装实例 CDP 冒烟 0 报错（112 卡片/详情/源管理/设置/右键/隐私）。
+- Windows x64：`FNMedia_3.6.1_win_x64.exe` SHA256 `31B452356880B4C1F91FACAB87064DF4ADAC0FEA305F6FB64CD8F0FB7AD38D6A`
+- 记录：`docs/ui2/CLASSIC_UI_PLAN2_IMPLEMENTATION.md`

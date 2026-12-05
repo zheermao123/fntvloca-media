@@ -6,7 +6,7 @@
 ## 一、决策与边界
 
 - 按用户明确指示，**完整执行计划二原方案**：以 iOS / Apple TV+ / Infuse 风格预览为基准，重写 classic 媒体库 UI（`resource/library/`），零框架依赖，纯 HTML/CSS/JS。
-- classic UI 仅在 classic 壳下加载：开发模式默认 classic（`resolveUiShell` 既有行为）、打包版显式 `FNTV_UI_SHELL=classic` 或 React 资源缺失回退时使用。**打包版默认壳仍为 React UI 2.0，未回退**（既有决策保持）。
+- **classic（iOS 风格重写版）恢复为全环境默认页面**（用户明确表态：写计划的目的就是更新页面）。React UI 2.0 改为显式 opt-in：`FNTV_UI_SHELL=react`（打包版加载构建产物；开发版可用 `FNTV_UI2_DEV_URL` 连 Vite）。改动位于 `src/main/common/uiShell.ts`，测试同步更新。
 - 计划三（主进程/Preload 配套）中 `mainwin.ts` 的 macOS `titleBarStyle: 'hiddenInset' + trafficLightPosition {x:14,y:14}` 经核对已存在，无需重复改动。
 
 ## 二、文件结构（M1 目录重构）
@@ -85,10 +85,11 @@ resource/library/
 | 项目 | 结果 |
 | --- | --- |
 | `npm run compile` | ✅ 通过 |
-| `npm test` | ✅ 305/305 |
-| 打包 | ✅ `electron-builder` NSIS，`release/FNMedia_3.6.0_win_x64.exe` 141.9MB；asar 内含新 UI 全部 11 个脚本 + 4 个样式表 |
-| Windows EXE SHA256 | `51F23E704A1EB215E41DE8F661FCB56CEC815DB05D13E9493B319424D5B1CE21` |
-| 运行时冒烟（CDP，`FNTV_UI_SHELL=classic` dev） | ✅ 控制台 0 报错、0 CSP 拦截、0 `IPC channel not allowed` |
+| `npm test` | ✅ 305/305（含更新后的 `resolveUiShell` 默认壳测试） |
+| 打包 | ✅ `electron-builder` NSIS，`release/FNMedia_3.6.1_win_x64.exe`；asar 内含新 UI 全部 11 个脚本 + 4 个样式表 |
+| 打包版 EXE SHA256（含 titlebar 插件修复的最终构建） | `31B452356880B4C1F91FACAB87064DF4ADAC0FEA305F6FB64CD8F0FB7AD38D6A` |
+| 默认壳 | ✅ 打包版 3.6.1 启动日志「加载本地媒体库页面」，页面 URL 为 `resource/library/index.html` |
+| 运行时冒烟（CDP，打包版安装实例） | ✅ 控制台 0 报错、0 CSP 拦截、0 `IPC channel not allowed`、无插件重复标题栏（`injectedTitlebar:false`、`bodyPaddingTop:0px`） |
 | 渲染验证 | 112 海报卡、继续观看 16:9 横滑行 10 张、计数徽标（112/42/40…）、版本号、详情 Sheet（单集 46 卡、7 操作、多季 Segmented）、源管理 6 源在线探测、观看历史 50 行 |
 | 交互验证 | 电影/季卡右键菜单项完整、观看筛选 7→112、深浅色 accent `#0a84ff→#007aff`、海报尺寸 150→184px、列表视图 112 行、Ctrl+K 聚焦、隐私密码弹窗 |
 | 隐私安全 | 隐私进入弹窗正常；详情/右键中刮削与匹配按隐私态隐藏；`library:open-in-folder` 主进程隐私门禁 |
@@ -97,10 +98,11 @@ resource/library/
 1. `main.js` 误听 `library-scrape-started`（连字符）→ 抛 `IPC channel not allowed` 并中断 `initEvents`（初始加载/快捷键/任务卡全部未绑定）→ 改为 `library:scrape-started`。
 2. 源连通性探测传参 `id` → 后端期望 `sourceId`，全部误报「无效的测试目标」→ 修正。
 3. 同一 reply 通道并发 `once` 串包 → `ipc.js` 增加 `requestQueued` 按 reply 通道串行队列（计数查询/目录查询共用安全）。
+4. preload `titlebar` 插件按旧 classic 约定探测 `#titlebar`，新页面无该 id → 重复注入悬浮窗口按钮与顶部拖拽条并挤压布局（`paddingTop:10px`）→ 插件跳过条件补 `#toolbar`，验证 `injectedTitlebar:false`、`bodyPaddingTop:0px`。
 
 ## 七、遗留与后续
 
 - 扫描实时进度/取消、缓存统计清理、数据库备份导出：UI 已预留与探测，等待后端阶段三接口。
 - 大库分页追加（哨兵无限滚动）：`hasMore` 已具备，后续接入。
 - 多分辨率/macOS 目视走查：CDP 程序化冒烟已覆盖 Windows 常规路径；960×640/4K 与 macOS 交通灯布局建议人工复核一遍。
-- 本批改动尚未提交/合并 `release` 分支，等待用户授权（同 Batch I/J/K）。
+- 本批改动（含 3.6.1 默认壳切换与 titlebar 插件修复）已提交 `release-3.5.7` 分支，尚未合并 `release`，等待用户授权。
