@@ -120,7 +120,10 @@ function writePrivateFixture(profile) {
     const secondDir = path.join(profile, 'media2');
     fs.mkdirSync(secondDir, { recursive: true });
     fs.writeFileSync(path.join(secondDir, 'UiAddRemove.E2E.2024.mp4'), buffer);
-    return { mediaDir, secondDir };
+    const publicDir = path.join(profile, 'media-public');
+    fs.mkdirSync(publicDir, { recursive: true });
+    fs.writeFileSync(path.join(publicDir, 'Public.E2E.Movie.2024.1080p.mp4'), buffer);
+    return { mediaDir, secondDir, publicDir };
 }
 
 function spawnApp(profile) {
@@ -198,7 +201,7 @@ async function main() {
         path.join(profile, 'config.json'),
         JSON.stringify({ privacyPasswordHash: privacy.hashPrivacyPassword(PASSWORD) }, null, 2)
     );
-    const { mediaDir, secondDir } = writePrivateFixture(profile);
+    const { mediaDir, secondDir, publicDir } = writePrivateFixture(profile);
 
     const report = { profile, steps: [], ok: true };
     let child = spawnApp(profile);
@@ -251,7 +254,17 @@ async function main() {
             return cdp.evaluate(`document.querySelector('.app-brand__name').textContent`);
         });
 
-        await step('seed private source and scan', async () => {
+        await step('seed sources and verify locked public-only scan', async () => {
+            const publicAdded = await bridgeInvoke(
+                cdp,
+                'library:add-source',
+                'library:source-added',
+                { type: 'local', name: 'E2E Public', rootPath: publicDir, private: false, category: 'movie' },
+                8000
+            );
+            if (!publicAdded?.source?.id) {
+                throw new Error('public add-source failed: ' + JSON.stringify(publicAdded));
+            }
             const added = await bridgeInvoke(
                 cdp,
                 'library:add-source',
@@ -263,11 +276,33 @@ async function main() {
                 throw new Error('add-source failed: ' + JSON.stringify(added));
             }
             privateSourceId = added.source.id;
-            const scan = await bridgeInvoke(cdp, 'library:scan', 'library:scan-done', {}, 60000);
-            if (scan?.error) {
-                throw new Error('scan failed: ' + scan.error);
+            const lockedScan = await bridgeInvoke(cdp, 'library:scan', 'library:scan-done', {}, 60000);
+            if (lockedScan?.error) {
+                throw new Error('locked scan failed: ' + lockedScan.error);
             }
-            return { added: scan?.added ?? 0, sourceId: added.source.id };
+            if ((lockedScan?.added ?? 0) !== 1) {
+                throw new Error(
+                    'locked scan did not isolate public source: ' + JSON.stringify(lockedScan)
+                );
+            }
+            if (lockedScan?.removedSources) {
+                throw new Error('locked scan leaked removed private source: ' + JSON.stringify(lockedScan));
+            }
+            return { added: lockedScan.added, publicSourceId: publicAdded.source.id };
+        });
+
+        await step('locked scan rejects private source id', async () => {
+            const denied = await bridgeInvoke(
+                cdp,
+                'library:scan',
+                'library:scan-done',
+                { sourceId: privateSourceId },
+                60000
+            );
+            if (denied?.error !== '需要解锁隐私模式') {
+                throw new Error('locked private scan was not denied: ' + JSON.stringify(denied));
+            }
+            return denied.error;
         });
 
         await step('rapid gate open keeps single dialog', async () => {
@@ -315,6 +350,22 @@ async function main() {
                 throw new Error('privacy nav missing');
             }
             return 'privacy library opened';
+        });
+
+        await step('unlocked scan ingests private source only', async () => {
+            const scan = await bridgeInvoke(cdp, 'library:scan', 'library:scan-done', {}, 60000);
+            if (scan?.error) {
+                throw new Error('unlocked scan failed: ' + scan.error);
+            }
+            if ((scan?.added ?? 0) !== 1) {
+                throw new Error(
+                    'unlocked scan did not isolate private source: ' + JSON.stringify(scan)
+                );
+            }
+            if (scan?.removedSources) {
+                throw new Error('unlocked scan leaked removed source: ' + JSON.stringify(scan));
+            }
+            return { added: scan.added };
         });
 
         await step('source add/remove works in new UI', async () => {
@@ -487,8 +538,8 @@ async function main() {
                 throw new Error('scrape visible in privacy mode');
             }
             const note = await cdp.evaluate(`document.querySelector('.task-note')?.textContent ?? ''`);
-            if (!note.includes('刮削不可用')) {
-                throw new Error('missing privacy scrape note');
+            if (note.includes('刮削不可用')) {
+                throw new Error('privacy scrape note still shown');
             }
             await cdp.evaluate(
                 `Array.from(document.querySelectorAll('.task-card button')).find((el) => el.textContent.includes('开始扫描'))?.click(); true`
@@ -705,7 +756,7 @@ async function main() {
             return info;
         });
 
-        await step('public library stays empty for private-only fixture', async () => {
+        await step('public library shows public fixture only', async () => {
             await cdp.evaluate(`location.hash = '#/library/movies'; true`);
             await cdp.waitFor(
                 `document.querySelector('.library-page__title')?.textContent === '电影'`,
@@ -722,8 +773,8 @@ async function main() {
                     html: el.outerHTML.slice(0, 160)
                 }))
             })`);
-            if (info.cards !== 0 || PRIVATE_TOKEN.test(info.body)) {
-                throw new Error('private fixture leaked into public library: ' + JSON.stringify(info));
+            if (info.cards !== 1 || PRIVATE_TOKEN.test(info.body)) {
+                throw new Error('privacy fixture leaked into public library: ' + JSON.stringify(info));
             }
             return info;
         });
