@@ -280,7 +280,8 @@ function renderItems() {
     const active = document.querySelector('.nav-item.active .nav-label')?.textContent?.trim();
     document.getElementById('pageTitle').textContent = active || (AppState.privacy ? '隐私库' : '媒体库');
     // 区块标题：与「继续观看」同字号；全部媒体视图显示「全部内容」（含电影/剧集/动漫，与计数语义一致）
-    const NAV_SECTION = { all: '全部内容', movie: '电影', tv: '剧集', anime: '动漫', other: '其他视频' };
+    // 键使用导航名（AppState.category 存 nav 名：movies/tv/anime/others/all）
+    const NAV_SECTION = { all: '全部内容', movies: '电影', tv: '剧集', anime: '动漫', others: '其他视频' };
     const sectionTitle = AppState.favorite === 'fav' ? '已收藏影片' : (NAV_SECTION[AppState.category] || '全部影片');
     document.getElementById('sectionTitle').textContent = AppState.privacy ? '隐私影片' : sectionTitle;
     count.textContent = `${AppState.entries.length} 部 / 季`;
