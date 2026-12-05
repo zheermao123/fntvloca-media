@@ -12,12 +12,19 @@
 </head>
 <body>
 <div id="app">
-    <button id="sidebarToggle" aria-label="折叠侧边栏">☰</button>
-    <aside id="sidebar">
-        <div class="brand">
+    <header id="titlebar">
+        <button id="sidebarToggle" aria-label="折叠侧边栏">☰</button>
+        <div class="titlebar-brand">
             <span class="brand-mark">FN</span>
-            <span class="brand-text">飞牛<span>影视</span></span>
+            <span class="titlebar-name">飞牛影视 · 媒体库</span>
         </div>
+        <div class="window-controls" id="windowControls">
+            <button id="winMin" title="最小化">─</button>
+            <button id="winMax" title="最大化 / 还原">▢</button>
+            <button id="winClose" title="关闭" class="danger">✕</button>
+        </div>
+    </header>
+    <aside id="sidebar">
         <div class="ios-seg" role="tablist" aria-label="媒体库 / 隐私库">
             <button data-nav="all" class="active">媒体库</button>
             <button data-privacy="true">隐私库</button>
@@ -54,27 +61,16 @@
     </aside>
     <main id="main">
         <header id="toolbar">
-            <div class="page-title">媒体库</div>
             <div class="search-shell">
                 <span aria-hidden="true">🔍</span>
                 <input id="search" placeholder="搜索电影、剧集或动漫…" autocomplete="off">
                 <button id="searchClear" title="清空搜索" style="display:none">✕</button>
                 <span class="search-kbd">Ctrl K</span>
             </div>
-            <div class="filters" id="filterGroup"></div>
-            <div class="toolbar-actions">
-                <button id="scanBtn">扫描</button>
-                <button id="scrapeBtn">刮削</button>
-                <button id="sourcesBtn">源管理</button>
-                <button id="settingsBtn">设置</button>
-                <div class="window-controls" id="windowControls">
-                    <button id="winMin" title="最小化">─</button>
-                    <button id="winMax" title="最大化 / 还原">▢</button>
-                    <button id="winClose" title="关闭" class="danger">✕</button>
-                </div>
-            </div>
+            <div class="toolbar-group" id="toolbarGroup"></div>
         </header>
         <div id="content">
+            <h1 id="pageTitle">媒体库</h1>
             <section id="continueSection" class="content-section" style="display:none">
                 <div class="section-head">
                     <div class="section-title">继续观看</div>
@@ -87,7 +83,6 @@
             </section>
             <div class="content-section">
                 <div class="section-head">
-                    <div class="section-title" id="sectionTitle">媒体库</div>
                     <div class="section-count" id="sectionCount">0 部 / 季</div>
                 </div>
                 <div id="skeleton" style="display:none"></div>

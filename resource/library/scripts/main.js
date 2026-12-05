@@ -14,46 +14,32 @@ function setActiveNav(name) {
     document.querySelectorAll('.ios-seg [data-privacy]').forEach((item) => item.classList.toggle('active', AppState.privacy));
 }
 
-/* ---------- 工具栏筛选（iOS UIMenu 毛玻璃下拉，M1.4） ---------- */
+/* ---------- 工具栏右侧紧凑控件组（M1 单行不折行） ---------- */
 
-const TOOLBAR_FILTERS = [
-    { key: 'watched', width: 120, items: [
-        { value: 'all', label: '观看：全部' },
-        { value: 'watched', label: '观看：已看' },
-        { value: 'unwatched', label: '观看：未看' },
+const TOOLBAR_MENUS = [
+    { key: 'watched', width: 84, items: [
+        { value: 'all', label: '全部' },
+        { value: 'watched', label: '已看' },
+        { value: 'unwatched', label: '未看' },
     ] },
-    { key: 'favorite', width: 130, items: [
-        { value: 'all', label: '收藏：全部' },
-        { value: 'fav', label: '收藏：已收藏' },
-        { value: 'unfav', label: '收藏：未收藏' },
-    ] },
-    { key: 'sort', width: 130, items: [
+    { key: 'sort', width: 102, items: [
         { value: 'added', label: '最近添加' },
         { value: 'title', label: '标题' },
         { value: 'year', label: '年份' },
         { value: 'recentPlayed', label: '最近播放' },
     ] },
-    { key: 'posterSize', width: 110, items: [
-        { value: 'small', label: '海报：小' },
-        { value: 'medium', label: '海报：中' },
-        { value: 'large', label: '海报：大' },
-    ] },
 ];
 
 const filterMenus = {};
 
-function buildToolbarFilters() {
-    const group = document.getElementById('filterGroup');
+function buildToolbarControls() {
+    const group = document.getElementById('toolbarGroup');
     group.innerHTML = '';
-    for (const filter of TOOLBAR_FILTERS) {
+    for (const filter of TOOLBAR_MENUS) {
         const menu = ClassicUiMenu.createUiMenu({
             items: filter.items,
-            value: filter.key === 'posterSize' ? ClassicPrefs.prefs.posterSize : AppState[filter.key],
+            value: AppState[filter.key],
             onChange: (value) => {
-                if (filter.key === 'posterSize') {
-                    setPref('posterSize', value);
-                    return;
-                }
                 AppState[filter.key] = value;
                 loadItems();
             },
@@ -63,9 +49,29 @@ function buildToolbarFilters() {
         filterMenus[filter.key] = menu;
         group.appendChild(menu.el);
     }
+
+    const seg = document.createElement('div');
+    seg.className = 'toolbar-seg';
+    seg.title = '海报尺寸';
+    for (const [value, label] of [['small', '小'], ['medium', '中'], ['large', '大']]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = label;
+        button.dataset.size = value;
+        button.className = ClassicPrefs.prefs.posterSize === value ? 'active' : '';
+        button.addEventListener('click', () => {
+            seg.querySelectorAll('button').forEach((item) => item.classList.remove('active'));
+            button.classList.add('active');
+            setPref('posterSize', value);
+        });
+        seg.appendChild(button);
+    }
+    filterMenus.posterSeg = seg;
+    group.appendChild(seg);
+
     const viewToggle = document.createElement('button');
     viewToggle.id = 'viewToggle';
-    viewToggle.title = '切换视图';
+    viewToggle.title = '网格 / 列表切换';
     viewToggle.textContent = AppState.view === 'grid' ? '▦' : '☰';
     viewToggle.addEventListener('click', () => {
         AppState.view = AppState.view === 'grid' ? 'list' : 'grid';
@@ -73,19 +79,35 @@ function buildToolbarFilters() {
         renderItems();
     });
     group.appendChild(viewToggle);
+
     const themeToggle = document.createElement('button');
     themeToggle.id = 'themeToggle';
-    themeToggle.title = '切换深浅色外观';
+    themeToggle.title = '深色 / 浅色切换';
     themeToggle.textContent = '◐';
     themeToggle.addEventListener('click', () => setPref('theme', ClassicPrefs.prefs.theme === 'light' ? 'dark' : 'light'));
     group.appendChild(themeToggle);
+
+    const scanBtn = document.createElement('button');
+    scanBtn.id = 'scanBtn';
+    scanBtn.textContent = '扫描';
+    scanBtn.addEventListener('click', startScan);
+    group.appendChild(scanBtn);
+
+    const scrapeBtn = document.createElement('button');
+    scrapeBtn.id = 'scrapeBtn';
+    scrapeBtn.textContent = '刮削';
+    scrapeBtn.addEventListener('click', startScrape);
+    group.appendChild(scrapeBtn);
 }
 
 function syncFilters() {
     filterMenus.watched?.setValue(AppState.watched);
-    filterMenus.favorite?.setValue(AppState.favorite);
     filterMenus.sort?.setValue(AppState.sort);
-    filterMenus.posterSize?.setValue(ClassicPrefs.prefs.posterSize);
+    if (filterMenus.posterSeg) {
+        filterMenus.posterSeg.querySelectorAll('button').forEach((button) => {
+            button.classList.toggle('active', button.dataset.size === ClassicPrefs.prefs.posterSize);
+        });
+    }
 }
 
 /* ---------- 导航 ---------- */
@@ -240,8 +262,12 @@ function initEvents() {
 
     document.querySelectorAll('.nav-item').forEach((item) => {
         item.addEventListener('click', () => {
+            const nav = item.dataset.nav;
+            // 系统入口走弹窗，不切换目录视图
+            if (nav === 'sources') { openSourcesModal(); return; }
+            if (nav === 'settings') { openSettingsModal(); return; }
             if (AppState.privacy) exitPrivacyMode();
-            loadNavItem(item.dataset.nav);
+            loadNavItem(nav);
         });
     });
     document.querySelectorAll('.ios-seg button').forEach((item) => {
@@ -281,11 +307,7 @@ function initEvents() {
         search.focus();
     });
 
-    buildToolbarFilters();
-    document.getElementById('scanBtn').addEventListener('click', startScan);
-    document.getElementById('scrapeBtn').addEventListener('click', startScrape);
-    document.getElementById('sourcesBtn').addEventListener('click', openSourcesModal);
-    document.getElementById('settingsBtn').addEventListener('click', openSettingsModal);
+    buildToolbarControls();
 
     document.getElementById('continuePrev').addEventListener('click', () => {
         document.getElementById('continueRow').scrollBy({ left: -560, behavior: 'smooth' });

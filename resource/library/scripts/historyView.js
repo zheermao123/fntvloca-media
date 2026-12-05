@@ -46,13 +46,13 @@ function loadHistory() {
     const list = document.getElementById('listView');
     const historyBox = document.getElementById('historyView');
     const empty = document.getElementById('emptyHint');
-    const section = document.getElementById('sectionTitle');
+    const pageTitle = document.getElementById('pageTitle');
     const sectionCount = document.getElementById('sectionCount');
     document.getElementById('continueSection').style.display = 'none';
     grid.style.display = 'none';
     list.style.display = 'none';
     historyBox.style.display = '';
-    section.textContent = '观看历史';
+    pageTitle.textContent = '观看历史';
     sectionCount.textContent = '';
     showSkeleton();
     ClassicIPC.requestQueued('library:history', { limit: 50, private: AppState.privacy }, 'library:history-info').then((data) => {

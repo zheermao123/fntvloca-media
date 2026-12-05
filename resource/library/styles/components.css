@@ -16,17 +16,39 @@ button.danger:hover { color: var(--danger); border-color: var(--danger); }
 button:disabled { opacity: .48; cursor: default; }
 select.ios-button { padding-right: 6px; }
 
+/* ---------- 工具栏控件（统一 34px 高、胶囊形、严禁折行） ---------- */
+#toolbar button,
+#toolbar .ui-menu > button {
+    height: 34px;
+    padding: 0 13px;
+    border: .5px solid var(--hairline);
+    border-radius: var(--radius-pill);
+    background: var(--bg-card);
+    color: var(--text);
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: background var(--duration) var(--ease), color var(--duration) var(--ease);
+}
+
+#toolbar button:hover,
+#toolbar .ui-menu > button:hover { background: var(--bg-card-2); border-color: var(--hairline-strong); }
+#toolbar button.primary { background: var(--accent); border-color: transparent; color: #fff; font-weight: 600; }
+#toolbar button.primary:hover { background: var(--accent-hover); }
+#toolbar button:disabled { opacity: .48; cursor: default; }
+#toolbar .ui-menu > button { display: flex; align-items: center; gap: 5px; }
+
 /* ---------- Continue row ---------- */
 #continueRow {
     display: flex;
-    gap: 12px;
+    gap: 14px;
     overflow-x: auto;
-    padding-bottom: 4px;
     scroll-snap-type: x mandatory;
+    padding-bottom: 2px;
 }
 
 .continue-card {
-    flex: 0 0 168px;
+    flex: 0 0 258px;
     cursor: pointer;
     scroll-snap-align: start;
 }
@@ -34,38 +56,62 @@ select.ios-button { padding-right: 6px; }
 .continue-thumb {
     position: relative;
     aspect-ratio: 16 / 9;
-    border-radius: var(--radius-wide);
+    border-radius: 16px;
     overflow: hidden;
     background: linear-gradient(145deg, var(--bg-card-2), var(--bg-card));
     box-shadow: var(--shadow-card);
 }
 
 .continue-thumb img { width: 100%; height: 100%; object-fit: cover; }
+
+/* 自下而上的深色渐变遮罩：保证标题与剩余时长可读 */
+.continue-thumb::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.8) 0%, transparent 55%);
+    pointer-events: none;
+}
+
+.continue-meta {
+    position: absolute;
+    left: 12px;
+    right: 52px;
+    bottom: 10px;
+    z-index: 2;
+    color: #fff;
+    min-width: 0;
+}
+.continue-name { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.continue-sub { margin-top: 2px; color: rgba(255, 255, 255, .78); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 右下角小型磨砂播放按钮（不遮脸） */
 .continue-play {
     position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 38px;
-    height: 38px;
-    margin: -19px 0 0 -16px;
+    right: 10px;
+    bottom: 10px;
+    z-index: 3;
+    width: 34px;
+    height: 34px;
+    margin: 0;
     border: 0;
     border-radius: 50%;
-    background: rgba(255,255,255,.22);
+    background: rgba(255, 255, 255, .18);
     color: #fff;
-    backdrop-filter: blur(16px) saturate(180%);
+    backdrop-filter: blur(14px) saturate(160%);
     cursor: pointer;
+    transition: background var(--duration) var(--ease), color var(--duration) var(--ease);
 }
-.continue-name { margin-top: 7px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.continue-sub { color: var(--text-tertiary); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.continue-remaining { position: absolute; left: 8px; bottom: 8px; color: #fff; font-size: 11px; text-shadow: 0 1px 6px rgba(0,0,0,.65); }
-.progress-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255,255,255,.22); }
+.continue-play:hover { background: #fff; color: #000; }
+
+.progress-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255,255,255,.22); z-index: 2; }
 .progress-bar > i { display: block; height: 100%; background: var(--accent); }
 
 /* ---------- Poster grid ---------- */
 #grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(var(--poster-min), 1fr));
-    gap: 16px;
+    gap: 20px 18px;
 }
 
 .card { cursor: pointer; min-width: 0; }
@@ -82,26 +128,28 @@ select.ios-button { padding-right: 6px; }
 .card:hover .poster-wrap { transform: scale(1.035); box-shadow: var(--shadow-pop); }
 .poster-wrap img { width: 100%; height: 100%; object-fit: cover; }
 .no-poster { display: grid; place-items: center; width: 100%; height: 100%; padding: 10px; color: var(--text-tertiary); text-align: center; }
-.card-name { margin-top: 7px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.card-sub { color: var(--text-tertiary); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-name { margin-top: 8px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-sub { margin-top: 2px; color: var(--text-tertiary); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* 右上角唯一精简角标（最多 1 枚） */
 .mini-badge {
     position: absolute;
-    left: 8px;
+    right: 8px;
     top: 8px;
-    padding: 3px 7px;
+    padding: 3px 8px;
     border-radius: var(--radius-pill);
     background: rgba(0,0,0,.52);
     color: #fff;
     backdrop-filter: blur(12px) saturate(160%);
     font-size: 10px;
+    white-space: nowrap;
 }
-.mini-badge + .mini-badge { top: 30px; }
-.mini-badge.watched { left: auto; right: 8px; top: auto; bottom: 8px; background: var(--accent-soft); color: var(--accent); }
+
+/* 收藏星标：左上角，默认隐藏，悬停或已收藏时显示 */
 .favorite-star {
     position: absolute;
-    right: 7px;
-    top: 7px;
+    left: 8px;
+    top: 8px;
     width: 26px;
     height: 26px;
     padding: 0;
@@ -111,26 +159,32 @@ select.ios-button { padding-right: 6px; }
     color: rgba(255,255,255,.52);
     backdrop-filter: blur(14px);
     cursor: pointer;
+    opacity: 0;
+    transition: opacity var(--duration) var(--ease), color var(--duration) var(--ease);
 }
-.favorite-star.on { color: var(--warning); }
+.card:hover .favorite-star { opacity: 1; }
+.favorite-star.on { opacity: 1; color: var(--warning); }
 .favorite-star:hover { background: rgba(0,0,0,.7); }
+
+/* 悬停居中磨砂播放按钮（50px） */
 .poster-play {
     position: absolute;
     left: 50%;
     top: 50%;
-    width: 40px;
-    height: 40px;
-    margin: -20px 0 0 -20px;
+    width: 50px;
+    height: 50px;
+    margin: -25px 0 0 -25px;
     border: 0;
     border-radius: 50%;
-    background: rgba(255,255,255,.2);
+    background: rgba(255, 255, 255, .24);
     color: #fff;
     opacity: 0;
     backdrop-filter: blur(18px) saturate(180%);
     cursor: pointer;
-    pointer-events: none;
+    transition: opacity var(--duration) var(--ease), background var(--duration) var(--ease), color var(--duration) var(--ease);
 }
 .card:hover .poster-play { opacity: 1; }
+.poster-play:hover { background: #fff; color: #000; }
 
 /* ---------- Inset list ---------- */
 #listView {
@@ -176,7 +230,7 @@ select.ios-button { padding-right: 6px; }
     border: .5px solid var(--hairline);
     background: var(--bg-glass-heavy);
     box-shadow: var(--shadow-pop);
-    backdrop-filter: blur(36px) saturate(190%);
+    backdrop-filter: blur(28px) saturate(180%);
     display: none;
 }
 .ui-menu-list.open { display: block; }
@@ -278,7 +332,7 @@ select.ios-button { padding-right: 6px; }
     border: .5px solid var(--hairline);
     background: var(--bg-glass-heavy);
     box-shadow: var(--shadow-pop);
-    backdrop-filter: blur(36px) saturate(190%);
+    backdrop-filter: blur(28px) saturate(180%);
     display: none;
 }
 .context-menu.open { display: block; }

@@ -57,15 +57,17 @@ function buildContinueRow(entry) {
     const sub = isEpisode
         ? `S${String(item.season ?? 0).padStart(2, '0')}E${String(item.episode ?? 0).padStart(2, '0')} ${item.episodeTitle || item.title}`
         : (item.year ? String(item.year) : '');
+    const remaining = remainingText(state);
     card.innerHTML = `
         <div class="continue-thumb">
             ${posterHtml(item.backdropPath || item.posterPath, item.title)}
+            <div class="continue-meta">
+                <div class="continue-name">${ClassicUtils.escapeHtml(title)}</div>
+                <div class="continue-sub">${ClassicUtils.escapeHtml([sub, remaining].filter(Boolean).join(' · '))}</div>
+            </div>
             <button class="continue-play" title="继续播放">▶</button>
-            <div class="continue-remaining">${ClassicUtils.escapeHtml(remainingText(state))}</div>
             <div class="progress-bar"><i style="width:${pctOf(state)}%"></i></div>
-        </div>
-        <div class="continue-name">${ClassicUtils.escapeHtml(title)}</div>
-        <div class="continue-sub">${ClassicUtils.escapeHtml(sub)}</div>`;
+        </div>`;
     card.querySelector('.continue-play').addEventListener('click', (event) => {
         event.stopPropagation();
         playItem(item.id);
@@ -110,23 +112,23 @@ function buildSeasonCard(entry) {
     card.dataset.showId = entry.show.id;
     card.dataset.season = entry.season;
     const showLabel = entry.seasonCount > 1 || entry.season !== 1;
-    const badges = [];
-    if (showLabel) badges.push(`<span class="mini-badge">第 ${entry.season} 季</span>`);
-    badges.push(`<span class="mini-badge">全 ${entry.episodeCount} 集</span>`);
-    if (entry.resolution) badges.push(`<span class="mini-badge">${ClassicUtils.escapeHtml(entry.resolution.toUpperCase())}</span>`);
-    if (entry.watchedCount >= entry.episodeCount && entry.episodeCount > 0) {
-        badges.push('<span class="mini-badge watched">✓ 已看完</span>');
-    }
+    // 右上角最多 1 枚角标：剧集季只显「第 X 季」，其余信息进副标题
+    const badge = showLabel ? `<span class="mini-badge">第 ${entry.season} 季</span>` : '';
+    const subParts = [
+        showLabel ? `第 ${entry.season} 季` : '',
+        `全 ${entry.episodeCount} 集`,
+        seasonStatusText(entry),
+    ];
     card.innerHTML = `
         <div class="poster-wrap">
             ${posterHtml(entry.posterPath, entry.show.title)}
-            ${badges.join('')}
+            ${badge}
             <button class="favorite-star${entry.favorite ? ' on' : ''}" title="收藏">★</button>
             ${progressHtml(seasonProgress(entry))}
             <button class="poster-play" title="继续播放">▶</button>
         </div>
         <div class="card-name">${ClassicUtils.escapeHtml(entry.show.title)}</div>
-        <div class="card-sub">${ClassicUtils.escapeHtml(`${showLabel ? `第 ${entry.season} 季 · ` : ''}${seasonStatusText(entry)}`)}</div>`;
+        <div class="card-sub">${ClassicUtils.escapeHtml(subParts.filter(Boolean).join(' · '))}</div>`;
     card.addEventListener('click', (event) => {
         if (event.target.closest('.favorite-star')) {
             event.stopPropagation();
@@ -143,22 +145,24 @@ function buildMovieCard(item, watched, favorite) {
     const card = document.createElement('div');
     card.className = 'card';
     card.dataset.itemId = item.id;
-    const badges = [];
-    if (item.kind === 'episode') {
-        badges.push(`<span class="mini-badge">S${item.season ?? 0}E${String(item.episode ?? 0).padStart(2, '0')}</span>`);
-    }
-    if (item.resolution) badges.push(`<span class="mini-badge">${ClassicUtils.escapeHtml(item.resolution.toUpperCase())}</span>`);
-    if (watched) badges.push('<span class="mini-badge watched">✓ 已看完</span>');
+    // 右上角最多 1 枚角标：电影只显分辨率（如 1080P / 4K）
+    const badge = item.resolution ? `<span class="mini-badge">${ClassicUtils.escapeHtml(item.resolution.toUpperCase())}</span>` : '';
+    const subParts = [
+        item.year ? String(item.year) : '',
+        item.resolution ? item.resolution.toUpperCase() : '',
+        item.rating ? `★ ${item.rating}` : '',
+        itemStatusText(item, watched),
+    ];
     card.innerHTML = `
         <div class="poster-wrap">
             ${posterHtml(item.posterPath, item.title)}
-            ${badges.join('')}
+            ${badge}
             <button class="favorite-star${favorite ? ' on' : ''}" title="收藏">★</button>
             ${progressHtml(AppState.continueMap.get(item.id) || 0)}
             <button class="poster-play" title="播放">▶</button>
         </div>
         <div class="card-name">${ClassicUtils.escapeHtml(ClassicUtils.displayTitle(item))}</div>
-        <div class="card-sub">${ClassicUtils.escapeHtml([item.year, item.resolution, itemStatusText(item, watched)].filter(Boolean).join(' · '))}</div>`;
+        <div class="card-sub">${ClassicUtils.escapeHtml(subParts.filter(Boolean).join(' · '))}</div>`;
     card.addEventListener('click', (event) => {
         if (event.target.closest('.favorite-star')) {
             event.stopPropagation();
@@ -263,10 +267,9 @@ function renderItems() {
     const list = document.getElementById('listView');
     const history = document.getElementById('historyView');
     const empty = document.getElementById('emptyHint');
-    const title = document.getElementById('sectionTitle');
     const count = document.getElementById('sectionCount');
     const active = document.querySelector('.nav-item.active span')?.textContent?.trim();
-    title.textContent = active || (AppState.privacy ? '隐私库' : '媒体库');
+    document.getElementById('pageTitle').textContent = active || (AppState.privacy ? '隐私库' : '媒体库');
     count.textContent = `${AppState.entries.length} 部 / 季`;
     grid.style.display = AppState.view === 'grid' ? '' : 'none';
     list.style.display = AppState.view === 'grid' ? 'none' : '';
