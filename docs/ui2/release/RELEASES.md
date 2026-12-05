@@ -1,6 +1,29 @@
 # 飞牛影视正式 Release 记录
 
-## v3.5.7（当前正式版）
+## v3.6.4（当前正式版）
+
+- 发布日期：2026-12-05
+- Release：`https://github.com/zheermao123/fntvloca-media/releases/tag/v3.6.4`
+- Tag：`v3.6.4` → release 分支 merge commit（workflow 自动打标）
+- PR：`#8`（v3.6.4 全量内容同步）、`#10`（release 冒烟断言修正：default-classic + React 显式 opt-in）
+- 发布 CI：
+  - 构建 run `47526429059`（Windows/macOS/Linux 三平台构建与冒烟全部成功）
+  - 发布 run `47526799137`（`workflow_dispatch` `publish=true`，正式 Release 创建成功）
+- 发布内容：classic（iOS 风格重写版）为默认页面、三端统一红绿灯与 Apple 控件、隐私库加固（修改密码 / 自动上锁 / 后端门禁 / 重置绕过移除）、隐私库上下文视图修复、继续观看独立视图、刮削引擎并发与取消、扫描并发与取消、存储事务与联合索引、打包版 Proxy 绝对路径修复等，见 `CHANGELOG.md` v3.6.4–v3.5.8。
+
+### 资产
+
+| 平台 | 文件 | 大小 |
+|---|---|---:|
+| Windows x64 | `FNMedia_3.6.4_win_x64.exe` | 139,682,515 |
+| macOS arm64 | `FNMedia_3.6.4_mac_arm64.dmg` | 139,738,137 |
+| macOS x64 | `FNMedia_3.6.4_mac_x64.dmg` | 144,914,617 |
+| Linux arm64 | `FNMedia_3.6.4_linux_arm64.AppImage` | 139,230,815 |
+| Linux x86_64 | `FNMedia_3.6.4_linux_x86_64.AppImage` | 139,440,138 |
+
+Windows x64 SHA256（发布资产实测）：`47B1909B86B142A083CFBD5D5ECFD0BED950F7FD3B03A43E80E4F7EAA1DC9EE6`
+
+## v3.5.7（历史正式版）
 
 - 发布日期：2026-11-28
 - Release：`https://github.com/zheermao123/fntvloca-media/releases/tag/v3.5.7`
