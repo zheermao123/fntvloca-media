@@ -30,7 +30,7 @@
     --sidebar-collapsed: 72px;
     --titlebar-height: 38px;
     --poster-min: 150px;
-    --font: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    --font: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'PingFang SC', 'Microsoft YaHei', sans-serif;
     --duration: 240ms;
     --ease: cubic-bezier(.22, .61, .36, 1);
 }
@@ -53,6 +53,9 @@ body.theme-light {
     --accent: #007aff;
     --accent-hover: #0062cc;
     --accent-soft: rgba(0, 122, 255, .12);
+    --success: #34c759;
+    --danger: #ff3b30;
+    --warning: #ff9f0a;
     --shadow-card: 0 12px 32px rgba(0, 0, 0, .08);
     --shadow-pop: 0 24px 64px rgba(0, 0, 0, .14);
 }
@@ -84,9 +87,16 @@ body {
     -webkit-font-smoothing: antialiased;
 }
 
-::-webkit-scrollbar { width: 9px; height: 9px; }
-::-webkit-scrollbar-thumb { background: rgba(142, 142, 147, .38); border-radius: 5px; }
+/* 全局 6px 极细半透明圆角滚动条 */
+::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+    background: rgba(142, 142, 147, .32);
+    border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover { background: rgba(142, 142, 147, .48); }
+::-webkit-scrollbar-corner { background: transparent; }
+* { scrollbar-width: thin; scrollbar-color: rgba(142, 142, 147, .32) transparent; }
 
 ::selection { background: var(--accent-soft); }
 

@@ -270,6 +270,10 @@ function renderItems() {
     const count = document.getElementById('sectionCount');
     const active = document.querySelector('.nav-item.active span')?.textContent?.trim();
     document.getElementById('pageTitle').textContent = active || (AppState.privacy ? '隐私库' : '媒体库');
+    // 区块标题：与「继续观看」同字号；全部媒体视图显示「全部影片」
+    const NAV_SECTION = { all: '全部影片', movie: '电影', tv: '剧集', anime: '动漫', other: '其他视频' };
+    const sectionTitle = AppState.favorite === 'fav' ? '已收藏影片' : (NAV_SECTION[AppState.category] || '全部影片');
+    document.getElementById('sectionTitle').textContent = AppState.privacy ? '隐私影片' : sectionTitle;
     count.textContent = `${AppState.entries.length} 部 / 季`;
     grid.style.display = AppState.view === 'grid' ? '' : 'none';
     list.style.display = AppState.view === 'grid' ? 'none' : '';

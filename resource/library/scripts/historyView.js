@@ -53,6 +53,7 @@ function loadHistory() {
     list.style.display = 'none';
     historyBox.style.display = '';
     pageTitle.textContent = '观看历史';
+    document.getElementById('sectionTitle').textContent = '观看历史';
     sectionCount.textContent = '';
     showSkeleton();
     ClassicIPC.requestQueued('library:history', { limit: 50, private: AppState.privacy }, 'library:history-info').then((data) => {

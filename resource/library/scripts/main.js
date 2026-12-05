@@ -95,6 +95,7 @@ function buildToolbarControls() {
 
     const scrapeBtn = document.createElement('button');
     scrapeBtn.id = 'scrapeBtn';
+    scrapeBtn.className = 'primary';
     scrapeBtn.textContent = '刮削';
     scrapeBtn.addEventListener('click', startScrape);
     group.appendChild(scrapeBtn);

@@ -68,29 +68,44 @@
 }
 #sidebarToggle:hover { background: var(--bg-hover); color: var(--text); }
 
-body.platform-mac #titlebar { padding-left: 78px; }
-body.platform-mac .window-controls { display: none; }
-
-/* ---------- 窗口控制（Windows/Linux 右侧 — □ ×） ---------- */
-.window-controls {
-    margin-left: auto;
+/* ---------- 全平台统一红绿灯窗口栏 ---------- */
+/* Windows/Linux 在标题栏最左侧自绘红黄绿圆点；macOS 使用原生红绿灯（隐藏自绘组） */
+.traffic-lights {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: 8px;
+    flex: 0 0 auto;
+    -webkit-app-region: no-drag;
 }
-.window-controls button {
-    width: 38px;
-    height: 28px;
+.traffic-lights button {
+    position: relative;
+    width: 12px;
+    height: 12px;
     padding: 0;
     border: 0;
-    border-radius: 7px;
-    background: transparent;
-    color: var(--text-secondary);
+    border-radius: 50%;
     cursor: pointer;
-    font-size: 11px;
+    display: grid;
+    place-items: center;
 }
-.window-controls button:hover { background: var(--bg-hover); color: var(--text); }
-.window-controls button.danger:hover { background: var(--danger); color: #fff; }
+.traffic-lights .tl-close { background: #ff5f57; }
+.traffic-lights .tl-min { background: #febc2e; }
+.traffic-lights .tl-max { background: #28c840; }
+.traffic-lights button span {
+    display: none;
+    font-size: 9px;
+    line-height: 1;
+    font-weight: 700;
+    color: rgba(0, 0, 0, .55);
+    pointer-events: none;
+    transform: translateY(-.5px);
+}
+/* 悬停红绿灯组时显示 × − + 微型图标 */
+.traffic-lights:hover button span { display: block; }
+.traffic-lights button:hover span { color: rgba(0, 0, 0, .78); }
+
+body.platform-mac .traffic-lights { display: none; }
+body.platform-mac #titlebar { padding-left: 78px; }
 
 /* ---------- 侧边栏 ---------- */
 #sidebar {
@@ -274,7 +289,18 @@ body.platform-mac .window-controls { display: none; }
 .content-section { margin-bottom: 26px; }
 .section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .section-title { font-size: 17px; font-weight: 700; letter-spacing: -.3px; }
-.section-count { color: var(--text-tertiary); font-size: 12px; }
+/* 计数胶囊 */
+.section-count {
+    padding: 3px 10px;
+    border-radius: var(--radius-pill);
+    border: .5px solid var(--hairline);
+    background: var(--bg-input);
+    color: var(--text-secondary);
+    font-size: 11px;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+.section-count:empty { display: none; }
 
 /* ---------- 继续观看：隐藏横向滚动条，仅用翻页按钮 ---------- */
 #continueRow {

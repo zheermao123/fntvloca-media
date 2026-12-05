@@ -13,15 +13,15 @@
 <body>
 <div id="app">
     <header id="titlebar">
+        <div class="traffic-lights" id="trafficLights">
+            <button id="winClose" class="tl-close" title="关闭" aria-label="关闭"><span>×</span></button>
+            <button id="winMin" class="tl-min" title="最小化" aria-label="最小化"><span>−</span></button>
+            <button id="winMax" class="tl-max" title="最大化 / 还原" aria-label="最大化 / 还原"><span>+</span></button>
+        </div>
         <button id="sidebarToggle" aria-label="折叠侧边栏">☰</button>
         <div class="titlebar-brand">
             <span class="brand-mark">FN</span>
             <span class="titlebar-name">飞牛影视 · 媒体库</span>
-        </div>
-        <div class="window-controls" id="windowControls">
-            <button id="winMin" title="最小化">─</button>
-            <button id="winMax" title="最大化 / 还原">▢</button>
-            <button id="winClose" title="关闭" class="danger">✕</button>
         </div>
     </header>
     <aside id="sidebar">
@@ -83,6 +83,7 @@
             </section>
             <div class="content-section">
                 <div class="section-head">
+                    <div class="section-title" id="sectionTitle">全部影片</div>
                     <div class="section-count" id="sectionCount">0 部 / 季</div>
                 </div>
                 <div id="skeleton" style="display:none"></div>
