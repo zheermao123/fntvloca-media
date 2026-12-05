@@ -37,6 +37,13 @@ export interface Config {
     tmdbLanguage?: string;
     /** 隐私模式密码哈希（scrypt 加盐，不可逆） */
     privacyPasswordHash?: string;
+    uiPreferences?: UiPreferences;
+}
+
+export interface UiPreferences {
+    theme?: 'dark' | 'light';
+    posterSize?: 'small' | 'medium' | 'large';
+    sidebarCollapsed?: boolean;
 }
 
 /**
@@ -439,6 +446,35 @@ export function setScraperSettings(params: SetScraperSettingsParams): void {
     writeConfig(config);
 }
 
+export interface SetUiPreferencesParams {
+    theme?: string;
+    posterSize?: string;
+    sidebarCollapsed?: boolean;
+}
+
+function normalizeUiPreferences(value: UiPreferences | undefined, patch: SetUiPreferencesParams): UiPreferences {
+    const preferences: UiPreferences = { ...value };
+    if (patch.theme === 'light' || patch.theme === 'dark') preferences.theme = patch.theme;
+    if (patch.posterSize === 'small' || patch.posterSize === 'medium' || patch.posterSize === 'large') {
+        preferences.posterSize = patch.posterSize;
+    }
+    if (typeof patch.sidebarCollapsed === 'boolean') preferences.sidebarCollapsed = patch.sidebarCollapsed;
+    return preferences;
+}
+
+export function getUiPreferences(): UiPreferences {
+    const config = readConfig() || {};
+    return normalizeUiPreferences(config.uiPreferences ?? {}, {});
+}
+
+export function setUiPreferences(patch: SetUiPreferencesParams): UiPreferences {
+    const config: Config = readConfig() || {};
+    const preferences = normalizeUiPreferences(config.uiPreferences ?? {}, patch);
+    config.uiPreferences = preferences;
+    writeConfig(config);
+    return preferences;
+}
+
 // CommonJS导出，确保与现有代码兼容
 module.exports = {
     saveConfig,
@@ -468,5 +504,7 @@ module.exports = {
     getExitMode,
     setExitMode,
     getScraperSettings,
-    setScraperSettings
+    setScraperSettings,
+    getUiPreferences,
+    setUiPreferences
 };

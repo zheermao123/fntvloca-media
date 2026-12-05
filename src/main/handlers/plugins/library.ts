@@ -1,4 +1,4 @@
-import { dialog, IpcMainEvent } from 'electron';
+import { dialog, shell, IpcMainEvent } from 'electron';
 import * as fs from 'fs';
 import { registerHandler } from '../core/ipcHandler';
 import { createSingleFlight } from './scanGuard';
@@ -348,6 +348,44 @@ function init(): void {
         } catch (error) {
             log.error('[library] 更新源类型失败:', error);
             reply(event, 'library:source-updated', { success: false, error: error instanceof Error ? error.message : String(error) });
+        }
+    });
+
+    registerHandler('library:ui-prefs-get', (event: IpcMainEvent) => {
+        try {
+            reply(event, 'library:ui-prefs-info', { preferences: fnConfig.getUiPreferences() });
+        } catch (error) {
+            reply(event, 'library:ui-prefs-info', { error: error instanceof Error ? error.message : String(error) });
+        }
+    });
+
+    registerHandler('library:ui-prefs-set', (event: IpcMainEvent, payload?: Record<string, unknown>) => {
+        try {
+            const preferences = fnConfig.setUiPreferences({
+                theme: typeof payload?.theme === 'string' ? payload.theme : undefined,
+                posterSize: typeof payload?.posterSize === 'string' ? payload.posterSize : undefined,
+                sidebarCollapsed: typeof payload?.sidebarCollapsed === 'boolean' ? payload.sidebarCollapsed : undefined,
+            });
+            reply(event, 'library:ui-prefs-info', { preferences });
+        } catch (error) {
+            reply(event, 'library:ui-prefs-info', { error: error instanceof Error ? error.message : String(error) });
+        }
+    });
+
+    registerHandler('library:open-in-folder', (event: IpcMainEvent, payload?: { itemId?: string }) => {
+        try {
+            const item = payload?.itemId ? store.getItem(payload.itemId) : null;
+            if (!item) {
+                throw new Error('媒体条目不存在');
+            }
+            const source = store.getSource(item.sourceId);
+            if (source && isPrivateSource(source) && !isPrivacyUnlocked()) {
+                throw new Error('需要解锁隐私模式');
+            }
+            shell.showItemInFolder(item.filePath);
+            reply(event, 'library:open-folder-done', { success: true });
+        } catch (error) {
+            reply(event, 'library:open-folder-done', { success: false, error: error instanceof Error ? error.message : String(error) });
         }
     });
 

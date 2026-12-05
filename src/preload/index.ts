@@ -22,6 +22,7 @@ const SEND_CHANNELS = new Set([
     'library:scrape-item', 'library:search-tmdb', 'library:apply-match',
     'library:catalog', 'library:show',
     'library:set-source-category',
+    'library:ui-prefs-get', 'library:ui-prefs-set', 'library:open-in-folder',
     'library:test-source', 'library:update-source', 'library:history',
     'library:privacy-begin', 'library:privacy-set-password', 'library:privacy-unlock',
     'library:privacy-lock', 'library:privacy-reset',
@@ -42,6 +43,7 @@ const RECEIVE_CHANNELS = new Set([
     'library:source-updated', 'library:scrape-status-info',
     'library:test-source-result', 'library:history-info',
     'library:privacy-state', 'library:privacy-result',
+    'library:ui-prefs-info', 'library:open-folder-done',
 ]);
 type PageListener = (...args: unknown[]) => void;
 const listenerWrappers = new Map<string, Map<PageListener, (...args: unknown[]) => void>>();
@@ -115,6 +117,7 @@ function exposePageApi(): void {
             }
             await shell.openExternal(target.toString());
         },
+        platform: process.platform,
     };
 
     contextBridge.exposeInMainWorld('electronAPI', api);

@@ -25,18 +25,22 @@
 
 ## 二、iOS 风格 UI 重构计划（fntvloca_media_ios_ui.md）
 
-未执行，原因：
+> **状态更新（2026-12-05）**：经用户明确指示，本计划已**按原方案完整执行**（Batch L，M1–M4 全部落地），
+> 不再是"未执行"。以下为当初的分析记录，保留作历史背景；执行结果见
+> `docs/ui2/CLASSIC_UI_PLAN2_IMPLEMENTATION.md`。
+
+原判断（历史）：
 
 1. 计划目标是 `resource/library` classic 单页应用，而当前打包默认是 React UI 2.0；按原计划重构会重建 classic，而不是当前默认界面。
 2. 计划中的 M1–M4 大部分能力已由 React UI 2.0 覆盖：双栏外壳、深浅主题、卡片网格/列表、详情页、源管理、设置中心、任务页、搜索与隐私门禁。
 3. 计划要求纯 HTML/CSS/JS，无 React；与当前 React 组件体系、路由和状态管理冲突。
 4. 计划基线 v3.2.9，未包含 v3.4–v3.5 的隐私、操作记录、刮削补刮与扫描隔离。
 
-建议：不按原计划执行 classic 重写；将仍未覆盖的交互（右键上下文菜单、常驻任务进度卡、详情内嵌匹配抽屉等）作为 React UI 2.0 的后续增量，而不是重建 classic。
+最终决策：完整执行 classic 重写（尊重用户指示）；React UI 2.0 仍为打包版默认壳，classic 在开发模式默认加载、打包版经 `FNTV_UI_SHELL=classic` 或回退时使用。
 
 ## 三、本次实际执行
 
 - 版本：3.6.0
-- 执行项：1.1、1.2、1.3、1.4；2.1/2.2/2.3 的安全子集。
-- 未执行项：1.5、2.1 并发/进度、2.3 事务、2.4、2.5 缩略图、3.x 与 iOS classic 重构。
-- 详细验证见 `BATCH_K_IMPLEMENTATION.md`。
+- 执行项：1.1、1.2、1.3、1.4；2.1/2.2/2.3 的安全子集；**计划二（iOS classic UI）M1–M4 已于 Batch L 完整执行**。
+- 未执行项：1.5、2.1 并发/进度、2.3 事务、2.4、2.5 缩略图、3.x。
+- 详细验证见 `BATCH_K_IMPLEMENTATION.md` 与 `CLASSIC_UI_PLAN2_IMPLEMENTATION.md`。
