@@ -27,17 +27,15 @@
 
 ## 测试
 
-- `npm test`：304/304。
-- `tests/scanScope.test.cjs`：新增 WebDAV 纳入与 `autoScan=0` 用例。
-- `tests/libraryScanner.test.cjs`：更新魔数嗅探用例为 ≥1MB；新增非视频/小文件跳过用例。
-- `tests/ui2SourcesTasks.test.cjs`：新增离线源汇总断言。
+- `npm test`：305/305。
+- `renderer:typecheck`、`renderer:build`：通过。
 - 隐私 E2E：通过。
+- `tests/rendererIsolation.test.cjs`：新增 `once()` 包装器清理断言。
+- CI：run `47495375681` 成功；`FNMedia_3.6.0_win_x64.exe` 139,665,599 字节，SHA256 `566AC6A6CCD3A4B805B28C38B4AFECA1B8507963E2C6B3B95D4B1E01D7C3AE82`。
+- 已安装 3.6.0；安装前备份 `C:\Users\Administrator\.fntv-backup-20261205-154806-pre360`。
+- 打包版实测：库维护页扫描完成显示“新增 0，更新 0，移除 0”，版本 3.6.0，无“跳过”，无运行时异常。
 
 ## 未包含
 
 - `ipcMain.handle` 全量迁移、扫描/刮削并发池、事务包装、缩略图、任务取消、自动扫描、数据备份、剧集季管理接口。
-- iOS classic UI 重构未执行；当前默认为 React UI 2.0，详见核对文档。
-
-## 打包验证
-
-待 CI 构建与安装验证补充。
+- iOS classic UI 重构未执行；当前默认为 React UI 2.0，详见 `LEGACY_PLAN_RECONCILIATION.md`。
