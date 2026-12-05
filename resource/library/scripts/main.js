@@ -161,6 +161,7 @@ function syncFilters() {
 /* ---------- 导航 ---------- */
 
 function loadNavItem(name) {
+    AppState.nav = name;
     setActiveNav(name);
     document.getElementById('historyView').style.display = 'none';
     document.getElementById('emptyHint').textContent = '媒体库为空，请先在「源管理」中添加本地文件夹或 WebDAV 并扫描。';
@@ -195,6 +196,7 @@ function loadNavItem(name) {
 function setPrivacyMode(enabled) {
     AppState.privacy = enabled;
     document.body.classList.toggle('privacy-mode', enabled);
+    if (!enabled) AppState.nav = 'all';
     closeDetail();
     closeModal();
     // 隐私库内的目录视图仍挂在高亮「全部媒体」下（分段控件由下方两条规则单独点亮）

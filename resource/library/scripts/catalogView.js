@@ -282,15 +282,22 @@ function renderItems() {
     // 区块标题：与「继续观看」同字号；全部媒体视图显示「全部内容」（含电影/剧集/动漫，与计数语义一致）
     // 键使用导航名（AppState.category 存 nav 名：movies/tv/anime/others/all）
     const NAV_SECTION = { all: '全部内容', movies: '电影', tv: '剧集', anime: '动漫', others: '其他视频' };
-    const sectionTitle = AppState.favorite === 'fav' ? '已收藏影片' : (NAV_SECTION[AppState.category] || '全部影片');
-    document.getElementById('sectionTitle').textContent = AppState.privacy ? '隐私影片' : sectionTitle;
+    const sectionTitle = AppState.favorite === 'fav' ? '已收藏影片' : (NAV_SECTION[AppState.category] || '全部内容');
+    document.getElementById('sectionTitle').textContent = sectionTitle;
     count.textContent = `${AppState.entries.length} 部 / 季`;
     grid.style.display = AppState.view === 'grid' ? '' : 'none';
     list.style.display = AppState.view === 'grid' ? 'none' : '';
     history.style.display = 'none';
-    document.getElementById('continueSection').style.display = AppState.continueMap.size ? '' : 'none';
+    // 「继续观看」横滑行只属于首页 / 全部内容视图，收藏与分类页不重复出现
+    const showContinue = (AppState.nav === 'all' || AppState.nav === 'home') && AppState.continueMap.size > 0;
+    document.getElementById('continueSection').style.display = showContinue ? '' : 'none';
     if (!AppState.entries.length) {
         empty.style.display = '';
+        empty.textContent = AppState.privacy
+            ? (AppState.favorite === 'fav'
+                ? '隐私库暂无收藏内容。'
+                : '隐私库为空。可在隐私模式下通过「媒体源」添加隐私源并扫描。')
+            : '媒体库为空，请先在「源管理」中添加本地文件夹或 WebDAV 并扫描。';
         grid.replaceChildren();
         list.replaceChildren();
         return;
@@ -363,10 +370,19 @@ function updateCounts() {
                 countTotal({}),
                 countTotal({ favorite: true }),
             ]).then(([all, favorites]) => {
-                const allBadge = document.getElementById('countAll');
-                if (allBadge) allBadge.textContent = all > 0 ? String(all) : '';
-                const favBadge = document.getElementById('countFavorites');
-                if (favBadge) favBadge.textContent = favorites > 0 ? String(favorites) : '';
+                // 隐私态显式刷新全部徽标：公开分类清空（CSS 已隐藏），杜绝公开态数字残留
+                const map = {
+                    countAll: all,
+                    countFavorites: favorites,
+                    countMovies: 0,
+                    countTv: 0,
+                    countAnime: 0,
+                    countOthers: 0,
+                };
+                for (const [id, value] of Object.entries(map)) {
+                    const badge = document.getElementById(id);
+                    if (badge) badge.textContent = value > 0 ? String(value) : '';
+                }
                 if (typeof updateNavTitles === 'function') updateNavTitles();
             });
             return;
