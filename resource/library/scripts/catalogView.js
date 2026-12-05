@@ -1,9 +1,11 @@
 'use strict';
 
+const NO_POSTER_ICON = '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="1.8" y="2.5" width="12.4" height="11" rx="2" stroke="currentColor" stroke-width="1.4"/><path d="M4.6 2.5v11M11.4 2.5v11M1.8 5.8h2.8M1.8 10.2h2.8M11.4 5.8h2.8M11.4 10.2h2.8" stroke="currentColor" stroke-width="1.4"/></svg>';
+
 function posterHtml(path, title) {
     return path
         ? `<img class="lazy" src="${ClassicUtils.fileUrl(path)}" loading="lazy" alt="">`
-        : `<div class="no-poster">${ClassicUtils.escapeHtml(title || '')}</div>`;
+        : `<div class="no-poster"><span class="no-poster-icon">${NO_POSTER_ICON}</span><span class="no-poster-name">${ClassicUtils.escapeHtml(title || '')}</span></div>`;
 }
 
 function progressHtml(percent, staticBar = false) {
@@ -63,7 +65,7 @@ function buildContinueRow(entry) {
             ${posterHtml(item.backdropPath || item.posterPath, item.title)}
             <div class="continue-meta">
                 <div class="continue-name">${ClassicUtils.escapeHtml(title)}</div>
-                <div class="continue-sub">${ClassicUtils.escapeHtml([sub, remaining].filter(Boolean).join(' · '))}</div>
+                <div class="continue-sub">${remaining ? `<span class="continue-remaining">${ClassicUtils.escapeHtml(remaining)}</span>` : ''}<span class="continue-sub-text">${ClassicUtils.escapeHtml(sub)}</span></div>
             </div>
             <button class="continue-play" title="继续播放">▶</button>
             <div class="progress-bar"><i style="width:${pctOf(state)}%"></i></div>
@@ -270,8 +272,8 @@ function renderItems() {
     const count = document.getElementById('sectionCount');
     const active = document.querySelector('.nav-item.active span')?.textContent?.trim();
     document.getElementById('pageTitle').textContent = active || (AppState.privacy ? '隐私库' : '媒体库');
-    // 区块标题：与「继续观看」同字号；全部媒体视图显示「全部影片」
-    const NAV_SECTION = { all: '全部影片', movie: '电影', tv: '剧集', anime: '动漫', other: '其他视频' };
+    // 区块标题：与「继续观看」同字号；全部媒体视图显示「全部内容」（含电影/剧集/动漫，与计数语义一致）
+    const NAV_SECTION = { all: '全部内容', movie: '电影', tv: '剧集', anime: '动漫', other: '其他视频' };
     const sectionTitle = AppState.favorite === 'fav' ? '已收藏影片' : (NAV_SECTION[AppState.category] || '全部影片');
     document.getElementById('sectionTitle').textContent = AppState.privacy ? '隐私影片' : sectionTitle;
     count.textContent = `${AppState.entries.length} 部 / 季`;

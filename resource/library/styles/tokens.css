@@ -13,6 +13,7 @@
     --text: #f2f2f7;
     --text-secondary: rgba(235, 235, 245, .72);
     --text-tertiary: rgba(235, 235, 245, .42);
+    --text-dim: rgba(235, 235, 245, .42);
     --accent: #0a84ff;
     --accent-hover: #409cff;
     --accent-soft: rgba(10, 132, 255, .18);
@@ -50,6 +51,7 @@ body.theme-light {
     --text: #1c1c1e;
     --text-secondary: rgba(60, 60, 67, .74);
     --text-tertiary: rgba(60, 60, 67, .44);
+    --text-dim: rgba(60, 60, 67, .44);
     --accent: #007aff;
     --accent-hover: #0062cc;
     --accent-soft: rgba(0, 122, 255, .12);

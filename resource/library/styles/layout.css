@@ -16,7 +16,7 @@
     grid-row: 1;
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 14px;
     padding: 0 10px 0 12px;
     border-bottom: .5px solid var(--hairline);
     background: var(--bg-glass-heavy);
@@ -33,6 +33,19 @@
     -webkit-app-region: drag;
     min-width: 0;
 }
+#sidebarToggle {
+    flex: 0 0 auto;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+#sidebarToggle svg { width: 16px; height: 16px; display: block; }
+#sidebarToggle:hover { background: var(--bg-hover); color: var(--text); }
 .titlebar-brand .brand-mark {
     width: 22px;
     height: 22px;
@@ -53,20 +66,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
 }
-
-#sidebarToggle {
-    flex: 0 0 auto;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    border: 0;
-    border-radius: 8px;
-    background: transparent;
-    color: var(--text-secondary);
-    cursor: pointer;
-    font-size: 12px;
-}
-#sidebarToggle:hover { background: var(--bg-hover); color: var(--text); }
 
 /* ---------- 全平台统一红绿灯窗口栏 ---------- */
 /* Windows/Linux 在标题栏最左侧自绘红黄绿圆点；macOS 使用原生红绿灯（隐藏自绘组） */
@@ -176,12 +175,14 @@ body.platform-mac #titlebar { padding-left: 78px; }
 
 .nav-item:hover { background: var(--bg-hover); color: var(--text); }
 .nav-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.nav-icon { width: 16px; height: 16px; flex: 0 0 auto; display: inline-flex; }
+.nav-icon svg { width: 16px; height: 16px; display: block; }
 .nav-item .badge-count { margin-left: auto; color: var(--text-tertiary); font-size: 11px; }
 .nav-spacer { flex: 1; }
 .sidebar-footer { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; border-top: .5px solid var(--hairline); }
 .sidebar-version { padding: 0 8px 4px; color: var(--text-tertiary); font-size: 10px; white-space: nowrap; overflow: hidden; }
 
-#app.sidebar-collapsed .nav-item span,
+#app.sidebar-collapsed .nav-item .nav-label,
 #app.sidebar-collapsed .ios-seg button,
 #app.sidebar-collapsed .nav-section-title,
 #app.sidebar-collapsed .sidebar-version {
@@ -247,28 +248,38 @@ body.platform-mac #titlebar { padding-left: 78px; }
 
 .toolbar-group > * { flex-shrink: 0; }
 
-/* 海报尺寸分段控件（小 / 中 / 大） */
+/* 海报尺寸分段控件（小 / 中 / 大）——iOS Segmented：均匀 3px 内边距、零月牙缝隙 */
 .toolbar-seg {
     display: inline-flex;
     align-items: center;
-    padding: 3px;
+    gap: 2px;
     height: 34px;
-    border-radius: var(--radius-pill);
-    border: .5px solid var(--hairline);
-    background: var(--bg-input);
+    padding: 3px;
+    border: none;
+    border-radius: 999px;
+    background: rgba(120, 120, 128, 0.24);   /* 深色默认 */
+    flex-shrink: 0;
 }
+body.theme-light .toolbar-seg { background: rgba(118, 118, 128, 0.14); }
 .toolbar-seg button {
-    width: 36px;
-    height: 26px;
-    padding: 0;
-    border: 0;
+    height: 28px;
+    min-width: 30px;
+    padding: 0 10px;
+    border: none;
     border-radius: 999px;
     background: transparent;
+    box-shadow: none;
     color: var(--text-secondary);
     cursor: pointer;
     white-space: nowrap;
+    flex-shrink: 0;
 }
-.toolbar-seg button.active { background: var(--bg-card); color: var(--text); box-shadow: 0 1px 4px rgba(0,0,0,.18); }
+.toolbar-seg button.active {
+    background: #2c2c2e;                      /* 深色选中浮起卡片 */
+    color: var(--text);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}
+body.theme-light .toolbar-seg button.active { background: #ffffff; }
 
 /* ---------- 主内容区 ---------- */
 #content {
@@ -357,7 +368,7 @@ body.platform-mac #titlebar { padding-left: 78px; }
 
 @media (max-width: 1120px) {
     #app { grid-template-columns: var(--sidebar-collapsed) minmax(0,1fr); }
-    #app .nav-item span, #app .ios-seg button, #app .nav-section-title, #app .sidebar-version { display: none; }
+    #app .nav-item .nav-label, #app .ios-seg button, #app .nav-section-title, #app .sidebar-version { display: none; }
     #app .nav-item { justify-content: center; }
     #app .ios-seg { pointer-events: none; opacity: .25; }
     .search-kbd { display: none; }

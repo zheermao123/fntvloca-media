@@ -1,5 +1,29 @@
 'use strict';
 
+/* ---------- 侧边栏导航图标（SF 细线条风格，16px / stroke 1.8） ---------- */
+
+const NAV_ICONS = {
+    home: '<path d="M2.8 7.3 8 2.8l5.2 4.5"/><path d="M4.3 6.7v6.3h7.4V6.7"/><path d="M6.6 13v-3.2h2.8V13"/>',
+    all: '<rect x="2.4" y="2.4" width="4.7" height="4.7" rx="1.2"/><rect x="8.9" y="2.4" width="4.7" height="4.7" rx="1.2"/><rect x="2.4" y="8.9" width="4.7" height="4.7" rx="1.2"/><rect x="8.9" y="8.9" width="4.7" height="4.7" rx="1.2"/>',
+    movies: '<rect x="1.9" y="2.9" width="12.2" height="10.2" rx="2"/><path d="M4.9 2.9v10.2M11.1 2.9v10.2M1.9 6h3M1.9 10h3M11.1 6h3M11.1 10h3"/>',
+    tv: '<rect x="1.8" y="3.4" width="12.4" height="8.4" rx="1.8"/><path d="M8 11.8v1.6M5.4 13.4h5.2"/>',
+    anime: '<path d="M8 2.6l1.15 3.1 3.1 1.15-3.1 1.15L8 11.1 6.85 8 3.75 6.85 6.85 5.7z"/><path d="M12.6 10.6l.55 1.45 1.45.55-1.45.55-.55 1.45-.55-1.45-1.45-.55 1.45-.55z"/>',
+    others: '<rect x="1.8" y="3" width="12.4" height="10" rx="2"/><path d="M6.9 5.9l3.6 2.1-3.6 2.1z"/>',
+    continue: '<circle cx="8" cy="8" r="6.2"/><path d="M6.5 5.5l4.1 2.5-4.1 2.5z"/>',
+    favorites: '<path d="M8 2.4l1.72 3.5 3.85.56-2.78 2.71.66 3.84L8 11.2l-3.45 1.81.66-3.84L2.43 6.46l3.85-.56z"/>',
+    history: '<circle cx="8" cy="8" r="6.2"/><path d="M8 4.7V8l2.4 1.5"/>',
+    sources: '<path d="M2.4 5.9V12a1.6 1.6 0 0 0 1.6 1.6h8A1.6 1.6 0 0 0 13.6 12V5.9"/><path d="M1.6 5.9h12.8"/><path d="M5.4 2.4h5.2a1.2 1.2 0 0 1 1.2 1.2v2.3H4.2V3.6a1.2 1.2 0 0 1 1.2-1.2z"/>',
+    settings: '<circle cx="8" cy="8" r="2.3"/><path d="M8 1.7v1.8M8 12.5v1.8M1.7 8h1.8M12.5 8h1.8M3.5 3.5l1.3 1.3M11.2 11.2l1.3 1.3M12.5 3.5l-1.3 1.3M4.8 11.2l-1.3 1.3"/>',
+};
+
+function injectNavIcons() {
+    document.querySelectorAll('.nav-item').forEach((item) => {
+        const paths = NAV_ICONS[item.dataset.nav];
+        if (!paths || item.querySelector('.nav-icon')) return;
+        item.insertAdjacentHTML('afterbegin', `<span class="nav-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg></span>`);
+    });
+}
+
 function applyPrefs() {
     document.body.classList.toggle('theme-light', ClassicPrefs.prefs.theme === 'light');
     const size = ClassicPrefs.POSTER_MIN[ClassicPrefs.prefs.posterSize] || ClassicPrefs.POSTER_MIN.medium;
@@ -398,6 +422,7 @@ function initVersion() {
 
 document.addEventListener('DOMContentLoaded', () => {
     applyPrefs();
+    injectNavIcons();
     initEvents();
     initVersion();
     ClassicPrefs.loadBackendPrefs();
