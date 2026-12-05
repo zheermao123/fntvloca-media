@@ -51,6 +51,10 @@ test('scan results format added, updated and removed only', () => {
         sources.formatScanResult({ added: 0, updated: 0, removed: 1, skipped: 0, removedSources: ['Old'] }),
         '扫描完成：新增 0，更新 0，移除 1，已清理失效源：Old'
     );
+    assert.equal(
+        sources.formatScanResult({ added: 0, updated: 0, removed: 0, offlineSources: ['E:\\offline'] }),
+        '扫描完成：新增 0，更新 0，移除 0，离线源：E:\\offline'
+    );
     assert.equal(sources.formatScanResult({ error: '已有扫描任务在进行中' }), '扫描失败：已有扫描任务在进行中');
 });
 

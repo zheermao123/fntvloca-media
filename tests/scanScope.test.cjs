@@ -51,9 +51,20 @@ test('unlocked scan allows a private source by id', () => {
     assert.deepEqual(result, { sourceIds: ['private-1'], scope: 'private' });
 });
 
-test('default scan scope still excludes WebDAV sources', () => {
+test('default scan scope includes WebDAV sources', () => {
     const result = selectScanTargets({
         sources: [source('local-1'), source('dav-1', { type: 'webdav' })],
+        privacyUnlocked: false,
+    });
+    assert.deepEqual(result, { sourceIds: ['local-1', 'dav-1'], scope: 'public' });
+});
+
+test('default scan scope respects autoScan=0', () => {
+    const result = selectScanTargets({
+        sources: [
+            source('local-1'),
+            { ...source('dav-1', { type: 'webdav' }), config: { rootPath: 'E:/media/dav-1', autoScan: '0' } },
+        ],
         privacyUnlocked: false,
     });
     assert.deepEqual(result, { sourceIds: ['local-1'], scope: 'public' });

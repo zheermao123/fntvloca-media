@@ -34,7 +34,12 @@ export function selectScanTargets(input: ScanScopeInput): ScanScopeResult {
 
     const scope: ScanScope = input?.privacyUnlocked ? 'private' : 'public';
     const sourceIds = (input?.sources ?? [])
-        .filter((source) => source.type === 'local' && isPrivateSource(source) === (scope === 'private'))
+        .filter(
+            (source) =>
+                (source.type === 'local' || source.type === 'webdav') &&
+                source.config?.autoScan !== '0' &&
+                isPrivateSource(source) === (scope === 'private')
+        )
         .map((source) => source.id);
     return { sourceIds, scope };
 }

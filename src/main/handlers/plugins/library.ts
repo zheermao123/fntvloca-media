@@ -86,7 +86,10 @@ function isExistingDirectory(rootPath: string): boolean {
     }
 }
 
-type ScanOutcome = IngestSummary & { removedSource?: { name: string; rootPath: string } };
+type ScanOutcome = IngestSummary & {
+    removedSource?: { name: string; rootPath: string };
+    offlineSource?: { name: string; rootPath: string };
+};
 
 async function scanSource(sourceId: string): Promise<ScanOutcome> {
     const store = getLibraryStore();
@@ -97,9 +100,14 @@ async function scanSource(sourceId: string): Promise<ScanOutcome> {
     if (source.type === 'local') {
         const rootPath = source.config.rootPath ?? '';
         if (rootPath.length === 0 || !isExistingDirectory(rootPath)) {
-            store.removeSource(sourceId);
-            log.i(`[library] 已自动移除失效源（文件夹不存在）: ${source.name} (${rootPath})`);
-            return { added: 0, updated: 0, removed: 0, skipped: 0, removedSource: { name: source.name, rootPath } };
+            log.warn(`[library] 源目录不可用，跳过扫描并保留已有数据: ${source.name} (${rootPath})`);
+            return {
+                added: 0,
+                updated: 0,
+                removed: 0,
+                skipped: 0,
+                offlineSource: { name: source.name, rootPath },
+            };
         }
     }
     if (source.type === 'webdav') {
@@ -160,6 +168,7 @@ async function runScan(event: IpcMainEvent, sourceId?: string): Promise<void> {
             const targets = scope.sourceIds;
             const totals = { added: 0, updated: 0, removed: 0, skipped: 0 };
             const removedSourceNames: string[] = [];
+            const offlineSourceNames: string[] = [];
             for (const id of targets) {
                 try {
                     const summary = await scanSource(id);
@@ -170,11 +179,18 @@ async function runScan(event: IpcMainEvent, sourceId?: string): Promise<void> {
                     if (summary.removedSource && removedSourceNames.length < 5) {
                         removedSourceNames.push(summary.removedSource.name);
                     }
+                    if (summary.offlineSource && offlineSourceNames.length < 5) {
+                        offlineSourceNames.push(summary.offlineSource.name);
+                    }
                 } catch (error) {
                     log.error('[library] 扫描源失败:', id, error);
                 }
             }
-            reply(event, 'library:scan-done', { ...totals, removedSources: removedSourceNames.length ? removedSourceNames : undefined });
+            reply(event, 'library:scan-done', {
+                ...totals,
+                removedSources: removedSourceNames.length ? removedSourceNames : undefined,
+                offlineSources: offlineSourceNames.length ? offlineSourceNames : undefined,
+            });
         } catch (error) {
             log.error('[library] 扫描失败:', error);
             reply(event, 'library:scan-done', { error: error instanceof Error ? error.message : String(error) });
