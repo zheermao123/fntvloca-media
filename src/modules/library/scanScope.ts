@@ -15,7 +15,8 @@ export type ScanScopeResult =
 
 /**
  * 扫描范围只由主进程隐私状态决定，不信任渲染端传入的 scope。
- * 默认全扫沿用既有约束：仅处理本地源，WebDAV 需在源管理页显式扫描。
+ * 默认全扫覆盖 local + webdav 两类源；慢速 WebDAV 源可在源配置中
+ * 以 autoScan: '0' 显式排除出默认全量扫描。
  */
 export function selectScanTargets(input: ScanScopeInput): ScanScopeResult {
     if (typeof input?.sourceId === 'string' && input.sourceId.trim().length > 0) {

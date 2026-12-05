@@ -76,6 +76,13 @@ export type LibraryStore = {
     setSkipInfo(key: string, skipStart: number, skipEnd: number): void;
     removeSkipInfo(key: string): void;
 
+    /**
+     * 事务包裹批量写操作：
+     * - SQLite：BEGIN IMMEDIATE / COMMIT（异常 ROLLBACK），可重入；
+     * - JSON：事务期间暂停防抖定时器，事务结束后统一触发一次防抖刷盘。
+     */
+    runInTransaction<T>(fn: () => T): T;
+
     flush(): void;
     close(): void;
 }

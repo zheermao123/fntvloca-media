@@ -70,6 +70,8 @@ CREATE TABLE IF NOT EXISTS items (
 CREATE INDEX IF NOT EXISTS idx_items_show ON items(show_id);
 CREATE INDEX IF NOT EXISTS idx_items_source ON items(source_id);
 CREATE INDEX IF NOT EXISTS idx_items_kind ON items(kind);
+CREATE INDEX IF NOT EXISTS idx_items_source_kind ON items(source_id, kind);
+CREATE INDEX IF NOT EXISTS idx_shows_source ON shows(source_id);
 CREATE TABLE IF NOT EXISTS watch_state (
   item_id TEXT PRIMARY KEY,
   watched INTEGER NOT NULL DEFAULT 0,
@@ -233,6 +235,7 @@ export class SqliteLibraryStore implements LibraryStore {
     private readonly db: SqliteDatabase;
     private readonly statements = new Map<string, SqliteStatement>();
     private closed = false;
+    private inTransaction = false;
 
     constructor(db: SqliteDatabase) {
         this.db = db;
@@ -252,6 +255,26 @@ export class SqliteLibraryStore implements LibraryStore {
     private assertOpen(): void {
         if (this.closed) {
             throw new Error('Library store is closed');
+        }
+    }
+
+    runInTransaction<T>(fn: () => T): T {
+        this.assertOpen();
+        // 可重入：事务内的写操作直接执行在外层事务里
+        if (this.inTransaction) {
+            return fn();
+        }
+        this.inTransaction = true;
+        this.db.exec('BEGIN IMMEDIATE');
+        try {
+            const result = fn();
+            this.db.exec('COMMIT');
+            return result;
+        } catch (error) {
+            this.db.exec('ROLLBACK');
+            throw error;
+        } finally {
+            this.inTransaction = false;
         }
     }
 

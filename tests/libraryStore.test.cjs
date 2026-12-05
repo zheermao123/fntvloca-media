@@ -13,6 +13,69 @@ function tmpDir() {
 }
 
 function runStoreSuite(label, openStore) {
+    test(`[${label}] runInTransaction batches writes and commits`, () => {
+        const dir = tmpDir();
+        const store = openStore(dir);
+        try {
+            const source = store.addSource({ type: 'local', name: 'Txn Disk' });
+            const count = store.runInTransaction(() => {
+                for (let index = 0; index < 5; index += 1) {
+                    store.upsertItem({
+                        sourceId: source.id,
+                        kind: 'movie',
+                        showId: null,
+                        title: `Txn Movie ${index}`,
+                        originalTitle: null,
+                        year: 2000 + index,
+                        season: null,
+                        episode: null,
+                        episodeTitle: null,
+                        filePath: `D:/txn/${index}.mkv`,
+                        fileSize: 100 + index,
+                        mtime: 1000 + index,
+                        resolution: '1080P',
+                    });
+                }
+                return store.countItems(source.id);
+            });
+            assert.equal(count, 5);
+            assert.equal(store.countItems(source.id), 5);
+            assert.equal(store.listItems({ sourceId: source.id }).length, 5);
+        } finally {
+            store.close();
+        }
+    });
+
+    test(`[${label}] runInTransaction is reentrant and nested writes persist`, () => {
+        const dir = tmpDir();
+        const store = openStore(dir);
+        try {
+            const source = store.addSource({ type: 'local', name: 'Nested Disk' });
+            store.runInTransaction(() => {
+                store.runInTransaction(() => {
+                    store.upsertItem({
+                        sourceId: source.id,
+                        kind: 'movie',
+                        showId: null,
+                        title: 'Nested Movie',
+                        originalTitle: null,
+                        year: null,
+                        season: null,
+                        episode: null,
+                        episodeTitle: null,
+                        filePath: 'D:/nested/a.mkv',
+                        fileSize: 1,
+                        mtime: 1,
+                        resolution: null,
+                    });
+                });
+            });
+            assert.equal(store.countItems(source.id), 1);
+        } finally {
+            store.close();
+        }
+    });
+
     test(`[${label}] sources CRUD and cascade remove`, () => {
         const dir = tmpDir();
         const store = openStore(dir);
@@ -476,3 +539,75 @@ if (sqliteAvailable) {
         assert.equal(sqliteAvailable, false);
     });
 }
+
+
+/* ---------- Batch N：事务语义 ---------- */
+
+if (sqliteAvailable) {
+    test('sqlite runInTransaction rolls back failed batch writes', () => {
+        const dir = tmpDir();
+        const store = createLibraryStore(dir);
+        try {
+            const source = store.addSource({ type: 'local', name: 'Rollback Disk' });
+            assert.throws(
+                () =>
+                    store.runInTransaction(() => {
+                        store.upsertItem({
+                            sourceId: source.id,
+                            kind: 'movie',
+                            showId: null,
+                            title: 'Rollback Movie',
+                            originalTitle: null,
+                            year: null,
+                            season: null,
+                            episode: null,
+                            episodeTitle: null,
+                            filePath: 'D:/rollback/a.mkv',
+                            fileSize: 1,
+                            mtime: 1,
+                            resolution: null,
+                        });
+                        throw new Error('boom inside transaction');
+                    }),
+                /boom inside transaction/
+            );
+            assert.equal(store.countItems(source.id), 0, '事务内写入应被回滚');
+        } finally {
+            store.close();
+        }
+    });
+}
+
+test('json runInTransaction defers flush until after the transaction', async () => {
+    const dir = tmpDir();
+    const file = path.join(dir, 'library.json');
+    const store = createJsonLibraryStore(file);
+    try {
+        store.runInTransaction(() => {
+            const source = store.addSource({ type: 'local', name: 'Defer Disk' });
+            store.upsertItem({
+                sourceId: source.id,
+                kind: 'movie',
+                showId: null,
+                title: 'Defer Movie',
+                originalTitle: null,
+                year: null,
+                season: null,
+                episode: null,
+                episodeTitle: null,
+                filePath: 'D:/defer/a.mkv',
+                fileSize: 1,
+                mtime: 1,
+                resolution: null,
+            });
+        });
+        // 事务刚结束：统一只排队一次防抖刷盘，文件尚未落盘
+        assert.equal(fs.existsSync(file), false);
+        await new Promise((resolve) => setTimeout(resolve, 420));
+        assert.equal(fs.existsSync(file), true);
+        const db = JSON.parse(fs.readFileSync(file, 'utf-8'));
+        assert.equal(db.sources.length, 1);
+    } finally {
+        store.close();
+    }
+});

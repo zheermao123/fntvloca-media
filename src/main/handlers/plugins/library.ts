@@ -1,4 +1,4 @@
-import { dialog, shell, IpcMainEvent } from 'electron';
+import { dialog, shell, ipcMain, IpcMainEvent } from 'electron';
 import * as fs from 'fs';
 import { registerHandler } from '../core/ipcHandler';
 import { createSingleFlight } from './scanGuard';
@@ -11,6 +11,7 @@ import { scanWebdavFolder } from '../../../modules/library/webdav';
 import { encryptSecret, decryptSecret } from '../../../modules/library/credentials';
 import { ingestScanResult } from '../../../modules/library/ingest';
 import type { IngestSummary } from '../../../modules/library/ingest';
+import type { SourceConfig } from '../../../modules/library/types';
 import { selectScanTargets } from '../../../modules/library/scanScope';
 import { LibraryScraper } from '../../../modules/library/scraper';
 import { buildCatalogPage } from '../../../modules/library/catalog';
@@ -91,7 +92,13 @@ type ScanOutcome = IngestSummary & {
     offlineSource?: { name: string; rootPath: string };
 };
 
-async function scanSource(sourceId: string): Promise<ScanOutcome> {
+type ScanSourceHooks = {
+    /** 目录/条目扫描进度（已扫描数量），由 runScan 节流后推送渲染层 */
+    onScanProgress?: (source: SourceConfig, scanned: number) => void;
+    signal?: AbortSignal;
+};
+
+async function scanSource(sourceId: string, hooks?: ScanSourceHooks): Promise<ScanOutcome> {
     const store = getLibraryStore();
     const source = store.getSource(sourceId);
     if (!source) {
@@ -115,11 +122,16 @@ async function scanSource(sourceId: string): Promise<ScanOutcome> {
         if (!url) {
             throw new Error('该 WebDAV 源未配置地址');
         }
-        const scan = await scanWebdavFolder({
-            baseUrl: url,
-            username: source.config.username || undefined,
-            password: decryptSecret(source.config.passwordEnc || '') || undefined,
-        });
+        const scan = await scanWebdavFolder(
+            {
+                baseUrl: url,
+                username: source.config.username || undefined,
+                password: decryptSecret(source.config.passwordEnc || '') || undefined,
+            },
+            {
+                onProgress: hooks?.onScanProgress ? (scanned: number) => hooks.onScanProgress?.(source, scanned) : undefined,
+            }
+        );
         if (scan.errors.length > 0) {
             log.warn(`[library] webdav scan ${url} errors:`, scan.errors.slice(0, 5));
         }
@@ -132,11 +144,214 @@ async function scanSource(sourceId: string): Promise<ScanOutcome> {
     if (!rootPath) {
         throw new Error('该源未配置扫描目录');
     }
-    const scan = await scanLocalFolder({ rootPath });
+    const scan = await scanLocalFolder({
+        rootPath,
+        signal: hooks?.signal,
+        onProgress: hooks?.onScanProgress ? (scanned) => hooks.onScanProgress?.(source, scanned) : undefined,
+    });
     if (scan.errors.length > 0) {
         log.warn(`[library] scan ${rootPath} errors:`, scan.errors.slice(0, 5));
     }
     return ingestScanResult(store, sourceId, scan);
+}
+
+/* ---------- 高频查询共享加载器：send/on 与 invoke/handle 两条通道复用同一实现 ---------- */
+
+function loadCatalogPage(payload: Record<string, unknown> = {}): Record<string, unknown> {
+    const store = getLibraryStore();
+    const requestId = typeof payload.requestId === 'string' ? payload.requestId : '';
+    const kind = payload.kind === 'movie' || payload.kind === 'episode' ? payload.kind : 'all';
+    const sort = payload.sort;
+    const wantsPrivate = payload.private === true;
+    if (wantsPrivate && !isPrivacyUnlocked()) {
+        return { requestId, entries: [], locked: true };
+    }
+    const page = buildCatalogPage(store, {
+        kind,
+        category: wantsPrivate ? undefined : (normalizeCategory(payload.category) ?? undefined),
+        visibility: wantsPrivate ? 'private' : 'public',
+        watched: payload.watched === true || payload.watched === false ? payload.watched : undefined,
+        favorite: payload.favorite === true || payload.favorite === false ? payload.favorite : undefined,
+        query: typeof payload.query === 'string' ? payload.query : undefined,
+        sort: sort === 'title' || sort === 'year' || sort === 'recentPlayed' || sort === 'added' ? sort : 'added',
+        limit: typeof payload.limit === 'number' ? payload.limit : undefined,
+        offset: typeof payload.offset === 'number' ? payload.offset : undefined,
+    });
+    return {
+        requestId,
+        entries: page.entries,
+        total: page.total,
+        limit: page.limit,
+        offset: page.offset,
+        hasMore: page.hasMore,
+    };
+}
+
+function loadItemDetail(payload: { id?: string }): Record<string, unknown> {
+    const store = getLibraryStore();
+    const id = payload?.id ?? '';
+    const item = store.getItem(id);
+    if (!item) {
+        throw new Error('条目不存在');
+    }
+    if (itemIsPrivate(item.sourceId) && !isPrivacyUnlocked()) {
+        throw new Error('需要解锁隐私模式');
+    }
+    const show = item.showId ? store.getShow(item.showId) : null;
+    const siblings = item.showId
+        ? store.listItems({ showId: item.showId, sort: 'title' })
+        : [];
+    const movieVersions =
+        item.kind === 'movie' && item.tmdbId
+            ? pickMovieVersions(item, store.listItems({ kind: 'movie', sourceId: item.sourceId }))
+            : [item];
+    return {
+        item,
+        show,
+        watchState: store.getWatchState(item.id),
+        favorite:
+            item.kind === 'movie'
+                ? store.getFavorite('movie', item.id)
+                : item.showId
+                  ? store.getFavorite('season', `${item.showId}:${item.season ?? 1}`)
+                  : false,
+        episodes: item.kind === 'episode' ? siblings : [],
+        versions: item.kind === 'movie' ? movieVersions : [],
+    };
+}
+
+function loadShowDetail(payload: { id?: string; season?: number }): Record<string, unknown> {
+    const store = getLibraryStore();
+    const show = payload?.id ? store.getShow(payload.id) : null;
+    if (!show) {
+        throw new Error('剧集不存在');
+    }
+    if (itemIsPrivate(show.sourceId) && !isPrivacyUnlocked()) {
+        throw new Error('需要解锁隐私模式');
+    }
+    let episodes = store.listItems({ showId: show.id }).sort(
+        (a, b) => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0)
+    );
+    const seasonFilter = typeof payload?.season === 'number' ? payload.season : null;
+    if (seasonFilter !== null) {
+        episodes = episodes.filter((episode) => (episode.season ?? 1) === seasonFilter);
+    }
+    const states: Record<string, { watched: boolean; positionTs: number; durationTs: number; lastPlayedAt: number | null }> = {};
+    for (const episode of episodes) {
+        const state = store.getWatchState(episode.id);
+        states[episode.id] = {
+            watched: state?.watched ?? false,
+            positionTs: state?.positionTs ?? 0,
+            durationTs: state?.durationTs ?? 0,
+            lastPlayedAt: state?.lastPlayedAt ?? null,
+        };
+    }
+    return {
+        show,
+        season: seasonFilter,
+        seasonInfo: seasonFilter !== null ? store.getSeason(show.id, seasonFilter) : null,
+        favorite: seasonFilter !== null ? store.getFavorite('season', `${show.id}:${seasonFilter}`) : false,
+        episodes,
+        states,
+    };
+}
+
+function loadContinueEntries(payload?: { private?: boolean; limit?: number }): { entries: unknown[] } {
+    const store = getLibraryStore();
+    const wantPrivate = payload?.private === true;
+    const limit =
+        typeof payload?.limit === 'number' && Number.isFinite(payload.limit)
+            ? Math.max(1, Math.min(50, Math.floor(payload.limit)))
+            : CONTINUE_LIST_LIMIT;
+    if (wantPrivate && !isPrivacyUnlocked()) {
+        return { entries: [] };
+    }
+    const privateIds = privateSourceIds();
+    // 候选 = 任何有观看活动的条目（不限"看到一半"）：有进度的剧看完某集后，
+    // 仍应提示"接着看下一集"（Next Up）
+    const history = takeContinueByVisibility(
+        store.listHistory(CONTINUE_SCAN_LIMIT),
+        privateIds,
+        wantPrivate,
+        CONTINUE_SCAN_LIMIT
+    );
+    // 按剧分组（电影各自独立）；每剧解析"真续看点"：
+    // 前沿未看完 → 前沿集；前沿已看完 → 下一集（可未开播）；整部看完 → 不出现
+    const groups = new Map<string, typeof history>();
+    const movieEntries: typeof history = [];
+    for (const entry of history) {
+        if (entry.item.showId === null) {
+            movieEntries.push(entry);
+            continue;
+        }
+        const list = groups.get(entry.item.showId);
+        if (list) {
+            list.push(entry);
+        } else {
+            groups.set(entry.item.showId, [entry]);
+        }
+    }
+
+    const finalEntries: Array<{
+        item: ReturnType<typeof store.getItem> & object;
+        state: { itemId: string; watched: boolean; positionTs: number; durationTs: number; lastPlayedAt: number | null; playCount: number };
+        showTitle: string | null;
+        activityAt: number;
+    }> = [];
+    // 电影：仅"有进度未看完"的出现；看完的不再出现
+    for (const entry of movieEntries) {
+        if (entry.state.watched || entry.state.positionTs <= 0) {
+            continue;
+        }
+        finalEntries.push({
+            item: entry.item,
+            state: entry.state,
+            showTitle: null,
+            activityAt: entry.state.lastPlayedAt ?? 0,
+        });
+    }
+    for (const [showId, entries] of groups) {
+        // 前置：只根据该剧"有观看活动"的条目找进度前沿（无需逐集查询状态）
+        const frontier = pickContinueFrontier(entries);
+        if (!frontier) {
+            continue;
+        }
+        let item = frontier.item;
+        let state = frontier.state;
+        if (isContinueFrontierDone(frontier.state)) {
+            // 前沿已看完 → 找下一集（仅此分支需要查一次剧集列表）
+            const episodes = store
+                .listItems({ showId })
+                .sort(
+                    (a, b) => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0)
+                );
+            const index = episodes.findIndex((ep) => ep.id === frontier.item.id);
+            if (index < 0 || index + 1 >= episodes.length) {
+                continue; // 整部看完
+            }
+            const next = episodes[index + 1];
+            item = next;
+            state =
+                store.getWatchState(next.id) ?? {
+                    itemId: next.id,
+                    watched: false,
+                    positionTs: 0,
+                    durationTs: 0,
+                    lastPlayedAt: null,
+                    playCount: 0,
+                };
+        }
+        const activityAt = entries.reduce((max, entry) => Math.max(max, entry.state.lastPlayedAt ?? 0), 0);
+        finalEntries.push({
+            item,
+            state,
+            showTitle: store.getShow(showId)?.title ?? null,
+            activityAt,
+        });
+    }
+
+    finalEntries.sort((a, b) => b.activityAt - a.activityAt);
+    return { entries: finalEntries.slice(0, limit) };
 }
 
 function listSourcesPayload(privateOnly: boolean): { sources: unknown[] } {
@@ -150,6 +365,10 @@ function listSourcesPayload(privateOnly: boolean): { sources: unknown[] } {
         });
     return { sources };
 }
+
+/** 扫描进行中的取消控制器（runScan 期间有效）；刮削取消见 scraping 锁附近 */
+let scanAbortController: AbortController | null = null;
+let scrapeAbortController: AbortController | null = null;
 
 async function runScan(event: IpcMainEvent, sourceId?: string): Promise<void> {
     const outcome = await scanSingleFlight.run(async () => {
@@ -169,25 +388,56 @@ async function runScan(event: IpcMainEvent, sourceId?: string): Promise<void> {
             const totals = { added: 0, updated: 0, removed: 0, skipped: 0 };
             const removedSourceNames: string[] = [];
             const offlineSourceNames: string[] = [];
-            for (const id of targets) {
-                try {
-                    const summary = await scanSource(id);
-                    totals.added += summary.added;
-                    totals.updated += summary.updated;
-                    totals.removed += summary.removed;
-                    totals.skipped += summary.skipped;
-                    if (summary.removedSource && removedSourceNames.length < 5) {
-                        removedSourceNames.push(summary.removedSource.name);
-                    }
-                    if (summary.offlineSource && offlineSourceNames.length < 5) {
-                        offlineSourceNames.push(summary.offlineSource.name);
-                    }
-                } catch (error) {
-                    log.error('[library] 扫描源失败:', id, error);
+            const abort = new AbortController();
+            scanAbortController = abort;
+            // 200ms 节流：扫描进度按 { sourceId, sourceName, scanned } 推送渲染层
+            let lastProgressAt = 0;
+            const onScanProgress = (source: SourceConfig, scanned: number) => {
+                const now = Date.now();
+                if (now - lastProgressAt < 200) {
+                    return;
                 }
+                lastProgressAt = now;
+                reply(event, 'library-scan-progress', {
+                    sourceId: source.id,
+                    sourceName: source.name,
+                    scanned,
+                });
+            };
+            try {
+                for (const id of targets) {
+                    if (abort.signal.aborted) {
+                        break;
+                    }
+                    try {
+                        const source = store.getSource(id);
+                        if (source) {
+                            onScanProgress(source, 0);
+                        }
+                        const summary = await scanSource(id, {
+                            onScanProgress,
+                            signal: abort.signal,
+                        });
+                        totals.added += summary.added;
+                        totals.updated += summary.updated;
+                        totals.removed += summary.removed;
+                        totals.skipped += summary.skipped;
+                        if (summary.removedSource && removedSourceNames.length < 5) {
+                            removedSourceNames.push(summary.removedSource.name);
+                        }
+                        if (summary.offlineSource && offlineSourceNames.length < 5) {
+                            offlineSourceNames.push(summary.offlineSource.name);
+                        }
+                    } catch (error) {
+                        log.error('[library] 扫描源失败:', id, error);
+                    }
+                }
+            } finally {
+                scanAbortController = null;
             }
             reply(event, 'library:scan-done', {
                 ...totals,
+                canceled: abort.signal.aborted || undefined,
                 removedSources: removedSourceNames.length ? removedSourceNames : undefined,
                 offlineSources: offlineSourceNames.length ? offlineSourceNames : undefined,
             });
@@ -406,6 +656,24 @@ function init(): void {
         void runScan(event, payload?.sourceId);
     });
 
+    registerHandler('library:scan-cancel', (event: IpcMainEvent) => {
+        if (scanAbortController) {
+            scanAbortController.abort();
+            reply(event, 'library:scan-done', { canceled: true });
+            log.i('[library] scan cancel requested');
+        } else {
+            reply(event, 'library:scan-done', { canceled: false, error: '当前没有进行中的扫描' });
+        }
+    });
+
+    // 高频查询的受控 invoke/handle 通道（与下方 send/on 版本并存，行为一致）
+    ipcMain.handle('library:catalog', (_event, payload: Record<string, unknown> = {}) => loadCatalogPage(payload));
+    ipcMain.handle('library:show', (_event, payload: { id?: string; season?: number }) => loadShowDetail(payload));
+    ipcMain.handle('library:item', (_event, payload: { id?: string }) => loadItemDetail(payload));
+    ipcMain.handle('library:continue', (_event, payload?: { private?: boolean; limit?: number }) =>
+        loadContinueEntries(payload)
+    );
+
     registerHandler('library:items', (event: IpcMainEvent, payload: Record<string, unknown> = {}) => {
         try {
             const query: Parameters<typeof store.listItems>[0] = {};
@@ -426,37 +694,7 @@ function init(): void {
 
     registerHandler('library:item', (event: IpcMainEvent, payload: { id?: string }) => {
         try {
-            const id = payload?.id ?? '';
-            const item = store.getItem(id);
-            if (!item) {
-                reply(event, 'library:item-info', { error: '条目不存在' });
-                return;
-            }
-            if (itemIsPrivate(item.sourceId) && !isPrivacyUnlocked()) {
-                reply(event, 'library:item-info', { error: '需要解锁隐私模式' });
-                return;
-            }
-            const show = item.showId ? store.getShow(item.showId) : null;
-            const siblings = item.showId
-                ? store.listItems({ showId: item.showId, sort: 'title' })
-                : [];
-            const movieVersions =
-                item.kind === 'movie' && item.tmdbId
-                    ? pickMovieVersions(item, store.listItems({ kind: 'movie', sourceId: item.sourceId }))
-                    : [item];
-            reply(event, 'library:item-info', {
-                item,
-                show,
-                watchState: store.getWatchState(item.id),
-                favorite:
-                    item.kind === 'movie'
-                        ? store.getFavorite('movie', item.id)
-                        : item.showId
-                          ? store.getFavorite('season', `${item.showId}:${item.season ?? 1}`)
-                          : false,
-                episodes: item.kind === 'episode' ? siblings : [],
-                versions: item.kind === 'movie' ? movieVersions : [],
-            });
+            reply(event, 'library:item-info', loadItemDetail(payload));
         } catch (error) {
             reply(event, 'library:item-info', { error: error instanceof Error ? error.message : String(error) });
         }
@@ -465,32 +703,7 @@ function init(): void {
     registerHandler('library:catalog', (event: IpcMainEvent, payload: Record<string, unknown> = {}) => {
         const requestId = typeof payload.requestId === 'string' ? payload.requestId : '';
         try {
-            const kind = payload.kind === 'movie' || payload.kind === 'episode' ? payload.kind : 'all';
-            const sort = payload.sort;
-            const wantsPrivate = payload.private === true;
-            if (wantsPrivate && !isPrivacyUnlocked()) {
-                reply(event, 'library:catalog-info', { requestId, entries: [], locked: true });
-                return;
-            }
-            const page = buildCatalogPage(store, {
-                kind,
-                category: wantsPrivate ? undefined : (normalizeCategory(payload.category) ?? undefined),
-                visibility: wantsPrivate ? 'private' : 'public',
-                watched: payload.watched === true || payload.watched === false ? payload.watched : undefined,
-                favorite: payload.favorite === true || payload.favorite === false ? payload.favorite : undefined,
-                query: typeof payload.query === 'string' ? payload.query : undefined,
-                sort: sort === 'title' || sort === 'year' || sort === 'recentPlayed' || sort === 'added' ? sort : 'added',
-                limit: typeof payload.limit === 'number' ? payload.limit : undefined,
-                offset: typeof payload.offset === 'number' ? payload.offset : undefined,
-            });
-            reply(event, 'library:catalog-info', {
-                requestId,
-                entries: page.entries,
-                total: page.total,
-                limit: page.limit,
-                offset: page.offset,
-                hasMore: page.hasMore,
-            });
+            reply(event, 'library:catalog-info', loadCatalogPage(payload));
         } catch (error) {
             log.error('[library] 目录查询失败:', error);
             reply(event, 'library:catalog-info', { requestId, entries: [] });
@@ -499,40 +712,7 @@ function init(): void {
 
     registerHandler('library:show', (event: IpcMainEvent, payload: { id?: string; season?: number }) => {
         try {
-            const show = payload?.id ? store.getShow(payload.id) : null;
-            if (!show) {
-                reply(event, 'library:show-info', { error: '剧集不存在' });
-                return;
-            }
-            if (itemIsPrivate(show.sourceId) && !isPrivacyUnlocked()) {
-                reply(event, 'library:show-info', { error: '需要解锁隐私模式' });
-                return;
-            }
-            let episodes = store.listItems({ showId: show.id }).sort(
-                (a, b) => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0)
-            );
-            const seasonFilter = typeof payload?.season === 'number' ? payload.season : null;
-            if (seasonFilter !== null) {
-                episodes = episodes.filter((episode) => (episode.season ?? 1) === seasonFilter);
-            }
-            const states: Record<string, { watched: boolean; positionTs: number; durationTs: number; lastPlayedAt: number | null }> = {};
-            for (const episode of episodes) {
-                const state = store.getWatchState(episode.id);
-                states[episode.id] = {
-                    watched: state?.watched ?? false,
-                    positionTs: state?.positionTs ?? 0,
-                    durationTs: state?.durationTs ?? 0,
-                    lastPlayedAt: state?.lastPlayedAt ?? null,
-                };
-            }
-            reply(event, 'library:show-info', {
-                show,
-                season: seasonFilter,
-                seasonInfo: seasonFilter !== null ? store.getSeason(show.id, seasonFilter) : null,
-                favorite: seasonFilter !== null ? store.getFavorite('season', `${show.id}:${seasonFilter}`) : false,
-                episodes,
-                states,
-            });
+            reply(event, 'library:show-info', loadShowDetail(payload));
         } catch (error) {
             log.error('[library] 剧集组查询失败:', error);
             reply(event, 'library:show-info', { error: error instanceof Error ? error.message : String(error) });
@@ -677,101 +857,12 @@ function init(): void {
     });
 
     registerHandler('library:continue', (event: IpcMainEvent, payload?: { private?: boolean; limit?: number }) => {
-        const wantPrivate = payload?.private === true;
-        const limit =
-            typeof payload?.limit === 'number' && Number.isFinite(payload.limit)
-                ? Math.max(1, Math.min(50, Math.floor(payload.limit)))
-                : CONTINUE_LIST_LIMIT;
-        if (wantPrivate && !isPrivacyUnlocked()) {
+        try {
+            reply(event, 'library:continue-info', loadContinueEntries(payload));
+        } catch (error) {
+            log.error('[library] 继续观看查询失败:', error);
             reply(event, 'library:continue-info', { entries: [] });
-            return;
         }
-        const privateIds = privateSourceIds();
-        // 候选 = 任何有观看活动的条目（不限"看到一半"）：有进度的剧看完某集后，
-        // 仍应提示"接着看下一集"（Next Up）
-        const history = takeContinueByVisibility(
-            store.listHistory(CONTINUE_SCAN_LIMIT),
-            privateIds,
-            wantPrivate,
-            CONTINUE_SCAN_LIMIT
-        );
-        // 按剧分组（电影各自独立）；每剧解析"真续看点"：
-        // 前沿未看完 → 前沿集；前沿已看完 → 下一集（可未开播）；整部看完 → 不出现
-        const groups = new Map<string, typeof history>();
-        const movieEntries: typeof history = [];
-        for (const entry of history) {
-            if (entry.item.showId === null) {
-                movieEntries.push(entry);
-                continue;
-            }
-            const list = groups.get(entry.item.showId);
-            if (list) {
-                list.push(entry);
-            } else {
-                groups.set(entry.item.showId, [entry]);
-            }
-        }
-
-        const finalEntries: Array<{
-            item: ReturnType<typeof store.getItem> & object;
-            state: { itemId: string; watched: boolean; positionTs: number; durationTs: number; lastPlayedAt: number | null; playCount: number };
-            showTitle: string | null;
-            activityAt: number;
-        }> = [];
-        // 电影：仅"有进度未看完"的出现；看完的不再出现
-        for (const entry of movieEntries) {
-            if (entry.state.watched || entry.state.positionTs <= 0) {
-                continue;
-            }
-            finalEntries.push({
-                item: entry.item,
-                state: entry.state,
-                showTitle: null,
-                activityAt: entry.state.lastPlayedAt ?? 0,
-            });
-        }
-        for (const [showId, entries] of groups) {
-            // 前置：只根据该剧"有观看活动"的条目找进度前沿（无需逐集查询状态）
-            const frontier = pickContinueFrontier(entries);
-            if (!frontier) {
-                continue;
-            }
-            let item = frontier.item;
-            let state = frontier.state;
-            if (isContinueFrontierDone(frontier.state)) {
-                // 前沿已看完 → 找下一集（仅此分支需要查一次剧集列表）
-                const episodes = store
-                    .listItems({ showId })
-                    .sort(
-                        (a, b) => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0)
-                    );
-                const index = episodes.findIndex((ep) => ep.id === frontier.item.id);
-                if (index < 0 || index + 1 >= episodes.length) {
-                    continue; // 整部看完
-                }
-                const next = episodes[index + 1];
-                item = next;
-                state =
-                    store.getWatchState(next.id) ?? {
-                        itemId: next.id,
-                        watched: false,
-                        positionTs: 0,
-                        durationTs: 0,
-                        lastPlayedAt: null,
-                        playCount: 0,
-                    };
-            }
-            const activityAt = entries.reduce((max, entry) => Math.max(max, entry.state.lastPlayedAt ?? 0), 0);
-            finalEntries.push({
-                item,
-                state,
-                showTitle: store.getShow(showId)?.title ?? null,
-                activityAt,
-            });
-        }
-
-        finalEntries.sort((a, b) => b.activityAt - a.activityAt);
-        reply(event, 'library:continue-info', { entries: finalEntries.slice(0, limit) });
     });
 
     registerHandler('library:set-watched', (event: IpcMainEvent, payload: { id?: string; watched?: boolean }) => {
@@ -783,6 +874,42 @@ function init(): void {
             reply(event, 'library:watched-set', { success: false, error: String(error) });
         }
     });
+
+    // 整季标记已看/未看：隐私门禁校验后在单事务内批量更新该季全部剧集
+    registerHandler(
+        'library:set-season-watched',
+        (event: IpcMainEvent, payload: { showId?: string; season?: number; watched?: boolean }) => {
+            try {
+                const showId = payload?.showId ?? '';
+                const season = payload?.season;
+                const watched = payload?.watched !== false;
+                const show = showId ? store.getShow(showId) : null;
+                if (!show) {
+                    throw new Error('剧集不存在');
+                }
+                if (itemIsPrivate(show.sourceId) && !isPrivacyUnlocked()) {
+                    throw new Error('需要解锁隐私模式');
+                }
+                if (typeof season !== 'number' || !Number.isInteger(season) || season < 0) {
+                    throw new Error('无效季号');
+                }
+                const episodes = store
+                    .listItems({ showId: show.id })
+                    .filter((episode) => (episode.season ?? 1) === season);
+                store.runInTransaction(() => {
+                    for (const episode of episodes) {
+                        store.setWatched(episode.id, watched);
+                    }
+                });
+                reply(event, 'library:season-watched-set', { success: true, updated: episodes.length, watched });
+            } catch (error) {
+                reply(event, 'library:season-watched-set', {
+                    success: false,
+                    error: error instanceof Error ? error.message : String(error),
+                });
+            }
+        }
+    );
 
     registerHandler(
         'library:set-favorite',
@@ -844,6 +971,8 @@ function init(): void {
         }
         scraping = true;
         reply(event, 'library:scrape-started', { started: true });
+        const abort = new AbortController();
+        scrapeAbortController = abort;
         const scraper = new LibraryScraper({
             store,
             cacheDir: getLibraryCacheDir(),
@@ -851,6 +980,7 @@ function init(): void {
         });
         scraper.scrapeLibrary({
             force: payload?.force === true,
+            signal: abort.signal,
             onProgress: (progress) => {
                 reply(event, 'library-scrape-progress', progress);
             },
@@ -865,7 +995,18 @@ function init(): void {
             })
             .finally(() => {
                 scraping = false;
+                scrapeAbortController = null;
             });
+    });
+
+    registerHandler('library:scrape-cancel', (event: IpcMainEvent) => {
+        if (scrapeAbortController) {
+            scrapeAbortController.abort();
+            reply(event, 'library-scrape-progress', { done: 0, total: 0, title: '正在停止刮削…' });
+            log.i('[library] scrape cancel requested');
+        } else {
+            reply(event, 'library-scrape-progress', { done: 0, total: 0, title: '' });
+        }
     });
 
     registerHandler('library:scrape-status', (event: IpcMainEvent) => {

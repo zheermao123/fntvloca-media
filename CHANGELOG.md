@@ -1,3 +1,20 @@
+# 飞牛影视 v3.6.3
+
+发布日期：2026-12-05
+
+## 性能与功能（Batch N）
+
+- **刮削引擎**：消除 `scrapeLibrary` 与 `scrapeMovie`/`scrapeShow` 的双重延迟（条目级节流只在统一入口等待一次）；海报/背景图/单集剧照改为有限并发池（默认 4 路，可配置 1–8）；`scrapeLibrary`/`scrapeItem` 支持 `AbortSignal`，取消后立即返回已完成的统计（带 `canceled: true`）。
+- **扫描器**：`scanLocalFolder` 由单队列串行改为目录级异步工作池（`concurrency` 默认 6，上限 16），SMB/网络盘与大目录首次扫描显著提速；`ScanOptions` 支持 `signal` 取消（停止入队、安全返回部分结果）；修正 `scanScope.ts` 中"仅处理本地源"的过时注释。
+- **存储事务**：`LibraryStore` 新增 `runInTransaction`——SQLite 用 `BEGIN IMMEDIATE`/`COMMIT`（异常 `ROLLBACK`、可重入），JSON 事务期间暂停防抖定时器、结束后统一一次防抖刷盘；SQLite 新增联合索引 `idx_items_source_kind`、`idx_shows_source`；`ingestScanResult` 改为"事务外有限并发读取 NFO/海报 + 单事务批量入库"，消除首次大库扫描逐条 fsync。
+- **IPC 能力补齐**：扫描进度按 200ms 节流推送 `library-scan-progress`（`{sourceId, sourceName, scanned}`）；新增 `library:scan-cancel` / `library:scrape-cancel`（AbortController，取消后复位状态锁并回传 `canceled`）；新增 `library:set-season-watched`（隐私门禁 + 单事务批量更新整季观看状态，回复 `library:season-watched-set`）；preload 新增 `INVOKE_CHANNELS` 白名单与 `electronAPI.invoke()`，`library:catalog/show/item/continue` 注册 `ipcMain.handle`（与 send/on 并存向后兼容）。
+- **界面联动**：侧边栏常驻任务卡接入扫描进度推送与取消路由（扫描中点取消发 `library:scan-cancel`，刮削中发 `library:scrape-cancel`）。
+
+## 测试
+
+- 新增 16 项单测：并发扫描一致性/预中止/扫描中取消、事务提交/回滚/重入/JSON 防抖合并、刮削去重延迟（每条目 1 次）、图片池并发上限与全部剧照落库、运行中取消返回 `canceled`、`scrapeItem` 预中止零网络调用、preload 新通道与 `INVOKE_CHANNELS` 白名单隔离、`ipcMain.handle` 四通道注册。
+- `npm run compile` ✅；`npm test` **321/321**。
+
 # 飞牛影视 v3.6.2
 
 发布日期：2026-12-05

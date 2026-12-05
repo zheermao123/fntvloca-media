@@ -63,6 +63,7 @@ export class JsonLibraryStore implements LibraryStore {
     private flushTimer: NodeJS.Timeout | null = null;
     private dirty = false;
     private closed = false;
+    private transactionDepth = 0;
 
     constructor(filePath: string) {
         this.filePath = filePath;
@@ -83,11 +84,34 @@ export class JsonLibraryStore implements LibraryStore {
             throw new Error('Library store is closed');
         }
         this.dirty = true;
+        // 事务期间只置位不排队，事务结束后统一防抖刷盘
+        if (this.transactionDepth > 0) {
+            return;
+        }
         if (this.flushTimer) {
             clearTimeout(this.flushTimer);
         }
         this.flushTimer = setTimeout(() => this.flush(), FLUSH_DELAY_MS);
         this.flushTimer.unref();
+    }
+
+    runInTransaction<T>(fn: () => T): T {
+        this.assertOpen();
+        this.transactionDepth += 1;
+        if (this.flushTimer) {
+            clearTimeout(this.flushTimer);
+            this.flushTimer = null;
+        }
+        try {
+            const result = fn();
+            return result;
+        } finally {
+            this.transactionDepth -= 1;
+            // 事务结束：统一触发一次防抖刷盘
+            if (this.transactionDepth === 0 && this.dirty) {
+                this.markDirty();
+            }
+        }
     }
 
     flush(): void {

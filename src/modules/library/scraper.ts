@@ -21,6 +21,8 @@ export type ScrapeSummary = {
     skipped: number;
     /** 第一个失败原因（网络/TMDB 错误），用于界面提示 */
     firstError?: string;
+    /** 收到取消信号中止时为 true，此时统计为已完成部分 */
+    canceled?: boolean;
 };
 
 export type ScraperOptions = {
@@ -30,6 +32,8 @@ export type ScraperOptions = {
     transport?: TmdbTransport;
     delayMs?: number;
     delayFn?: (ms: number) => Promise<void>;
+    /** 图片下载并发池大小（默认 4，上限 8） */
+    imageConcurrency?: number;
 };
 
 const ZH_FALLBACK_LANGUAGES = ['zh-SG', 'zh-TW', 'zh-HK'];
@@ -41,6 +45,7 @@ export class LibraryScraper {
     private readonly apiKey: string;
     private readonly delayMs: number;
     private readonly delayFn: (ms: number) => Promise<void>;
+    private readonly imageConcurrency: number;
 
     constructor(options: ScraperOptions) {
         this.store = options.store;
@@ -49,12 +54,47 @@ export class LibraryScraper {
         this.apiKey = options.config.apiKey ?? '';
         this.delayMs = options.delayMs ?? 250;
         this.delayFn = options.delayFn ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
+        this.imageConcurrency = Math.max(1, Math.min(8, options.imageConcurrency ?? 4));
     }
 
     private assertApiKey(): void {
         if (this.apiKey.trim().length === 0) {
             throw new Error('TMDB API key is not configured');
         }
+    }
+
+    private isAborted(signal?: AbortSignal): boolean {
+        return signal?.aborted === true;
+    }
+
+    /**
+     * 图片下载有限并发池：并发度 imageConcurrency（默认 4），
+     * 取消信号触发后不再取新任务，已完成的结果照常返回。
+     */
+    private async runImagePool(
+        tasks: Array<(signal?: AbortSignal) => Promise<void>>,
+        signal?: AbortSignal
+    ): Promise<void> {
+        const queue = [...tasks];
+        if (queue.length === 0) {
+            return;
+        }
+        const workers = Array.from(
+            { length: Math.min(this.imageConcurrency, queue.length) },
+            async () => {
+                while (queue.length > 0) {
+                    if (this.isAborted(signal)) {
+                        return;
+                    }
+                    const task = queue.shift();
+                    if (!task) {
+                        break;
+                    }
+                    await task(signal);
+                }
+            }
+        );
+        await Promise.all(workers);
     }
 
     searchMovie(query: string, year?: number): Promise<SearchResult[]> {
@@ -65,10 +105,15 @@ export class LibraryScraper {
         return this.client.searchTv(query, year);
     }
 
-    async scrapeLibrary(options?: { onProgress?: (progress: ScrapeProgress) => void; force?: boolean }): Promise<ScrapeSummary> {
+    async scrapeLibrary(options?: {
+        onProgress?: (progress: ScrapeProgress) => void;
+        force?: boolean;
+        signal?: AbortSignal;
+    }): Promise<ScrapeSummary> {
         this.assertApiKey();
         const summary: ScrapeSummary = { scraped: 0, failed: 0, skipped: 0 };
         const force = options?.force === true;
+        const signal = options?.signal;
         // 隐私源内容不参与在线刮削
         const privateSourceIds = new Set(this.store.listSources().filter((s) => isPrivateSource(s)).map((s) => s.id));
         const movies = this.store
@@ -92,8 +137,13 @@ export class LibraryScraper {
         let done = 0;
 
         for (const movie of movies) {
+            // 条目处理前检查取消信号：中止后立即返回已完成统计
+            if (this.isAborted(signal)) {
+                summary.canceled = true;
+                break;
+            }
             try {
-                const ok = await this.scrapeMovie(movie);
+                const ok = await this.scrapeMovie(movie, signal);
                 if (ok) {
                     summary.scraped += 1;
                 } else {
@@ -106,12 +156,15 @@ export class LibraryScraper {
             }
             done += 1;
             options?.onProgress?.({ done, total, title: movie.title });
-            await this.delayFn(this.delayMs);
         }
 
         for (const show of shows) {
+            if (this.isAborted(signal)) {
+                summary.canceled = true;
+                break;
+            }
             try {
-                const ok = await this.scrapeShow(show);
+                const ok = await this.scrapeShow(show, signal);
                 if (ok) {
                     summary.scraped += 1;
                 } else {
@@ -124,17 +177,24 @@ export class LibraryScraper {
             }
             done += 1;
             options?.onProgress?.({ done, total, title: show.title });
-            await this.delayFn(this.delayMs);
         }
 
+        if (!summary.canceled && this.isAborted(signal)) {
+            summary.canceled = true;
+        }
         log.i(
-            `[scraper] library scrape done scraped=${summary.scraped} skipped=${summary.skipped} failed=${summary.failed}`
+            `[scraper] library scrape done scraped=${summary.scraped} skipped=${summary.skipped} failed=${summary.failed}` +
+                `${summary.canceled ? ' canceled=true' : ''}`
         );
         return summary;
     }
 
-    async scrapeItem(itemId: string): Promise<ScrapeSummary> {
+    async scrapeItem(itemId: string, options?: { signal?: AbortSignal }): Promise<ScrapeSummary> {
         this.assertApiKey();
+        const signal = options?.signal;
+        if (this.isAborted(signal)) {
+            return { scraped: 0, failed: 0, skipped: 0, canceled: true };
+        }
         const item = this.store.getItem(itemId);
         if (!item) {
             return { scraped: 0, failed: 0, skipped: 0 };
@@ -144,7 +204,7 @@ export class LibraryScraper {
         }
         if (item.kind === 'movie') {
             try {
-                const ok = await this.scrapeMovie(item);
+                const ok = await this.scrapeMovie(item, signal);
                 return ok ? { scraped: 1, failed: 0, skipped: 0 } : { scraped: 0, failed: 0, skipped: 1 };
             } catch (error) {
                 log.w('[scraper] manual movie scrape failed:', item.title, error);
@@ -161,7 +221,7 @@ export class LibraryScraper {
             return { scraped: 0, failed: 0, skipped: 0 };
         }
         try {
-            const ok = await this.scrapeShow(show);
+            const ok = await this.scrapeShow(show, signal);
             return ok ? { scraped: 1, failed: 0, skipped: 0 } : { scraped: 0, failed: 0, skipped: 1 };
         } catch (error) {
             log.w('[scraper] manual show scrape failed:', show.title, error);
@@ -215,14 +275,18 @@ export class LibraryScraper {
         return source !== null && isPrivateSource(source);
     }
 
-    private async scrapeMovie(item: LibraryItem): Promise<boolean> {
+    private async scrapeMovie(item: LibraryItem, signal?: AbortSignal): Promise<boolean> {
+        // 统一节流点：条目级延迟只在此处等待一次（scrapeLibrary 循环不再重复休眠）
         await this.delayFn(this.delayMs);
+        if (this.isAborted(signal)) {
+            return false;
+        }
         // 目录/文件名内嵌 TMDB ID（如 ｛tmdb-813032｝）时直接按 ID 取详情，跳过搜索
         const hint = extractTmdbIdHint(item.filePath);
         if (hint !== null) {
             const hinted = await this.client.getMovie(hint);
             if (hinted) {
-                await this.writeMovieMetadata(item, hinted);
+                await this.writeMovieMetadata(item, hinted, signal);
                 return true;
             }
         }
@@ -241,17 +305,27 @@ export class LibraryScraper {
         if (!detail) {
             return false;
         }
-        await this.writeMovieMetadata(item, detail);
+        await this.writeMovieMetadata(item, detail, signal);
         return true;
     }
 
     private async writeMovieMetadata(
         item: LibraryItem,
-        detail: MovieDetail
+        detail: MovieDetail,
+        signal?: AbortSignal
     ): Promise<void> {
         const zhDetail = await this.resolveMovieZh(detail);
-        const posterPath = await this.cacheImage('movie', zhDetail.id, 'poster', zhDetail.posterPath, 'w342');
-        const backdropPath = await this.cacheImage('movie', zhDetail.id, 'backdrop', zhDetail.backdropPath, 'w780');
+        let posterPath: string | null = null;
+        let backdropPath: string | null = null;
+        // 海报与背景图进入有限并发池
+        await this.runImagePool([
+            async (taskSignal) => {
+                posterPath = await this.cacheImage('movie', zhDetail.id, 'poster', zhDetail.posterPath, 'w342', taskSignal);
+            },
+            async (taskSignal) => {
+                backdropPath = await this.cacheImage('movie', zhDetail.id, 'backdrop', zhDetail.backdropPath, 'w780', taskSignal);
+            },
+        ], signal);
         this.store.updateItemMetadata(item.id, {
             title: preferChinese(zhDetail.title, extractChineseTitle(item.originalTitle), item.title),
             overview: zhDetail.overview ?? detail.overview,
@@ -293,15 +367,19 @@ export class LibraryScraper {
         return tv;
     }
 
-    private async scrapeShow(show: Show): Promise<boolean> {
+    private async scrapeShow(show: Show, signal?: AbortSignal): Promise<boolean> {
+        // 统一节流点：条目级延迟只在此处等待一次
         await this.delayFn(this.delayMs);
+        if (this.isAborted(signal)) {
+            return false;
+        }
         // 已知 TMDB ID 的剧直接按 ID 取详情，避免已刮削的剧新增集后永远不会补刮。
         const knownId = Number(show.tmdbId);
         if (show.tmdbId && Number.isFinite(knownId) && knownId > 0) {
             const knownTv = await this.client.getTv(knownId);
             if (knownTv) {
-                await this.writeShowMetadata(show, knownTv);
-                await this.refreshEpisodes(show.id, knownTv);
+                await this.writeShowMetadata(show, knownTv, signal);
+                await this.refreshEpisodes(show.id, knownTv, signal);
                 return true;
             }
             log.w(`[scraper] known tmdb id unavailable, fallback to search: ${show.title} (${knownId})`);
@@ -314,8 +392,8 @@ export class LibraryScraper {
         if (hintedId !== undefined) {
             const tv = await this.client.getTv(hintedId);
             if (tv) {
-                await this.writeShowMetadata(show, tv);
-                await this.refreshEpisodes(show.id, tv);
+                await this.writeShowMetadata(show, tv, signal);
+                await this.refreshEpisodes(show.id, tv, signal);
                 return true;
             }
         }
@@ -341,15 +419,23 @@ export class LibraryScraper {
         if (!tv) {
             return false;
         }
-        await this.writeShowMetadata(show, tv);
-        await this.refreshEpisodes(show.id, tv);
+        await this.writeShowMetadata(show, tv, signal);
+        await this.refreshEpisodes(show.id, tv, signal);
         return true;
     }
 
-    private async writeShowMetadata(show: Show, tv: TvDetail): Promise<void> {
+    private async writeShowMetadata(show: Show, tv: TvDetail, signal?: AbortSignal): Promise<void> {
         const zhTv = await this.resolveTvZh(tv);
-        const posterPath = await this.cacheImage('tv', zhTv.id, 'poster', zhTv.posterPath, 'w342');
-        const backdropPath = await this.cacheImage('tv', zhTv.id, 'backdrop', zhTv.backdropPath, 'w780');
+        let posterPath: string | null = null;
+        let backdropPath: string | null = null;
+        await this.runImagePool([
+            async (taskSignal) => {
+                posterPath = await this.cacheImage('tv', zhTv.id, 'poster', zhTv.posterPath, 'w342', taskSignal);
+            },
+            async (taskSignal) => {
+                backdropPath = await this.cacheImage('tv', zhTv.id, 'backdrop', zhTv.backdropPath, 'w780', taskSignal);
+            },
+        ], signal);
         const year = zhTv.firstAirDate && zhTv.firstAirDate.length >= 4 ? Number(zhTv.firstAirDate.slice(0, 4)) : null;
         const folderZh = extractChineseTitle(show.title);
         const itemZh = extractChineseTitle(this.store.listItems({ showId: show.id })[0]?.originalTitle ?? null);
@@ -391,17 +477,19 @@ export class LibraryScraper {
         }
     }
 
-    private async refreshEpisodes(showId: string, tv: TvDetail): Promise<void> {
+    private async refreshEpisodes(showId: string, tv: TvDetail, signal?: AbortSignal): Promise<void> {
         const episodes = this.store.listItems({ showId });
         if (episodes.length === 0) {
             return;
         }
         const seasons = new Set<number>();
-        const currentDetails = new Map<number, SeasonDetail>();
         for (const episode of episodes) {
             seasons.add(episode.season ?? 1);
         }
         const matchedIds = new Set<string>();
+        // 单集剧照与季海报全部进入有限并发池，禁止逐张串行下载
+        const tasks: Array<(signal?: AbortSignal) => Promise<void>> = [];
+        const currentDetails = new Map<number, SeasonDetail>();
         for (const season of seasons) {
             if (season < 0) {
                 continue;
@@ -412,19 +500,22 @@ export class LibraryScraper {
             }
             await this.mergeChineseEpisodeNames(tv.id, season, detail);
             currentDetails.set(season, detail);
-            const seasonPoster = await this.cacheImage(
-                'tv',
-                tv.id,
-                `season_${season}_poster`,
-                detail.posterPath,
-                'w342'
-            );
-            this.store.upsertSeason({
-                showId,
-                season,
-                posterPath: seasonPoster,
-                name: detail.name,
-                overview: detail.overview,
+            tasks.push(async (taskSignal) => {
+                const seasonPoster = await this.cacheImage(
+                    'tv',
+                    tv.id,
+                    `season_${season}_poster`,
+                    detail.posterPath,
+                    'w342',
+                    taskSignal
+                );
+                this.store.upsertSeason({
+                    showId,
+                    season,
+                    posterPath: seasonPoster,
+                    name: detail.name,
+                    overview: detail.overview,
+                });
             });
             const byEpisode = new Map(detail.episodes.map((e) => [e.episodeNumber, e]));
             for (const episode of episodes) {
@@ -435,24 +526,28 @@ export class LibraryScraper {
                 if (!match) {
                     continue;
                 }
-                const patch: ItemMetadataPatch = { metadataSource: 'tmdb' };
-                if (match.name) {
-                    patch.episodeTitle = match.name;
-                }
-                const stillPath = await this.cacheImage(
-                    'tv',
-                    tv.id,
-                    `still_${season}_${episode.episode ?? 0}`,
-                    match.stillPath,
-                    'w185'
-                );
-                if (stillPath) {
-                    patch.posterPath = stillPath;
-                }
-                this.store.updateItemMetadata(episode.id, patch);
-                matchedIds.add(episode.id);
+                tasks.push(async (taskSignal) => {
+                    const patch: ItemMetadataPatch = { metadataSource: 'tmdb' };
+                    if (match.name) {
+                        patch.episodeTitle = match.name;
+                    }
+                    const stillPath = await this.cacheImage(
+                        'tv',
+                        tv.id,
+                        `still_${season}_${episode.episode ?? 0}`,
+                        match.stillPath,
+                        'w185',
+                        taskSignal
+                    );
+                    if (stillPath) {
+                        patch.posterPath = stillPath;
+                    }
+                    this.store.updateItemMetadata(episode.id, patch);
+                    matchedIds.add(episode.id);
+                });
             }
         }
+        await this.runImagePool(tasks, signal);
         const unmatched = episodes.filter((episode) => !matchedIds.has(episode.id));
         if (unmatched.length === 0) {
             return;
@@ -472,6 +567,7 @@ export class LibraryScraper {
             await this.mergeChineseEpisodeNames(tv.id, season, detail);
             fallbackDetails.set(season, detail);
         }
+        const fallbackTasks: Array<(signal?: AbortSignal) => Promise<void>> = [];
         for (const episode of unmatched) {
             const episodeNumber = episode.episode ?? -1;
             const candidates: Array<{ season: number; match: SeasonDetail['episodes'][number] }> = [];
@@ -490,22 +586,26 @@ export class LibraryScraper {
                     a.season - b.season
             );
             const chosen = candidates[0];
-            const patch: ItemMetadataPatch = { metadataSource: 'tmdb' };
-            if (chosen.match.name) {
-                patch.episodeTitle = chosen.match.name;
-            }
-            const stillPath = await this.cacheImage(
-                'tv',
-                tv.id,
-                `still_${chosen.season}_${episodeNumber}`,
-                chosen.match.stillPath,
-                'w185'
-            );
-            if (stillPath) {
-                patch.posterPath = stillPath;
-            }
-            this.store.updateItemMetadata(episode.id, patch);
+            fallbackTasks.push(async (taskSignal) => {
+                const patch: ItemMetadataPatch = { metadataSource: 'tmdb' };
+                if (chosen.match.name) {
+                    patch.episodeTitle = chosen.match.name;
+                }
+                const stillPath = await this.cacheImage(
+                    'tv',
+                    tv.id,
+                    `still_${chosen.season}_${episodeNumber}`,
+                    chosen.match.stillPath,
+                    'w185',
+                    taskSignal
+                );
+                if (stillPath) {
+                    patch.posterPath = stillPath;
+                }
+                this.store.updateItemMetadata(episode.id, patch);
+            });
         }
+        await this.runImagePool(fallbackTasks, signal);
     }
 
     private async cacheImage(
@@ -513,9 +613,14 @@ export class LibraryScraper {
         keyId: number,
         role: string,
         remotePath: string | null,
-        size: string
+        size: string,
+        signal?: AbortSignal
     ): Promise<string | null> {
         if (!remotePath) {
+            return null;
+        }
+        // 下载前检查取消信号：中止则放弃该图片
+        if (this.isAborted(signal)) {
             return null;
         }
         const fileName = `${keyType}_${keyId}_${role}.jpg`;
