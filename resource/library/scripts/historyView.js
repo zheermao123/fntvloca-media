@@ -49,7 +49,7 @@ function loadHistory() {
     const empty = document.getElementById('emptyHint');
     const pageTitle = document.getElementById('pageTitle');
     const sectionCount = document.getElementById('sectionCount');
-    document.getElementById('continueSection').style.display = 'none';
+    document.getElementById('continueGrid').style.display = 'none';
     grid.style.display = 'none';
     list.style.display = 'none';
     historyBox.style.display = '';

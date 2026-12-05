@@ -38,19 +38,16 @@ select.ios-button { padding-right: 6px; }
 #toolbar button:disabled { opacity: .48; cursor: default; }
 #toolbar .ui-menu > button { display: flex; align-items: center; gap: 6px; }
 
-/* ---------- Continue row ---------- */
-#continueRow {
-    display: flex;
-    gap: 14px;
-    overflow-x: auto;
-    scroll-snap-type: x mandatory;
-    padding-bottom: 2px;
+/* ---------- Continue 卡片（继续观看独立视图） ---------- */
+.continue-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(258px, 1fr));
+    gap: 20px 18px;
 }
 
 .continue-card {
-    flex: 0 0 258px;
     cursor: pointer;
-    scroll-snap-align: start;
+    min-width: 0;
 }
 
 .continue-thumb {

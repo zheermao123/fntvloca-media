@@ -328,15 +328,7 @@ body.privacy-mode .nav-item[data-nav="change-password"] { display: flex; }
 }
 .section-count:empty { display: none; }
 
-/* ---------- 继续观看：隐藏横向滚动条，仅用翻页按钮 ---------- */
-#continueRow {
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-}
-#continueRow::-webkit-scrollbar { display: none; }
-
-.row-arrows { display: flex; gap: 4px; }
-.row-arrows button { width: 28px; height: 28px; padding: 0; font-size: 14px; border-radius: 50%; }
+/* ---------- 继续观看独立视图（侧边栏入口；网格样式见 components.css .continue-grid） ---------- */
 
 /* ---------- 侧边栏活动卡 ---------- */
 #sidebarActivity {

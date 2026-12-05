@@ -53,7 +53,7 @@ function seasonProgress(entry) {
     return entry.progressPct > 0 ? entry.progressPct : ratio;
 }
 
-/* ---------- 继续观看（Apple TV+ 风格 16:9 横滑行，M2） ---------- */
+/* ---------- 继续观看卡片（侧边栏独立视图） ---------- */
 
 function buildContinueRow(entry) {
     const { item, state, showTitle } = entry;
@@ -90,28 +90,42 @@ function buildContinueRow(entry) {
     return card;
 }
 
-function updateContinueArrows() {
-    const row = document.getElementById('continueRow');
-    const prev = document.getElementById('continuePrev');
-    const next = document.getElementById('continueNext');
-    if (!row || !prev || !next) return;
-    prev.disabled = row.scrollLeft <= 4;
-    next.disabled = row.scrollLeft + row.clientWidth >= row.scrollWidth - 4;
-}
-
 function loadContinue() {
     ClassicIPC.request('library:continue', { private: AppState.privacy }, 'library:continue-info').then((data) => {
-        const section = document.getElementById('continueSection');
-        const row = document.getElementById('continueRow');
         const entries = data?.entries ?? [];
+        AppState.continueEntries = entries;
         AppState.continueMap = new Map(entries.map(({ item, state }) => [item.id, pctOf(state)]));
-        section.style.display = entries.length ? '' : 'none';
-        row.replaceChildren(...entries.map(buildContinueRow));
-        const badge = document.getElementById('countContinue');
-        if (badge) badge.remove();
-        row.onscroll = updateContinueArrows;
-        updateContinueArrows();
+        // 当前视图是「继续观看」时实时重渲染；其余视图仅更新数据
+        if (AppState.nav === 'continue') {
+            renderContinueView();
+        }
     });
+}
+
+/* ---------- 继续观看独立视图（侧边栏入口） ---------- */
+
+function renderContinueView() {
+    const grid = document.getElementById('grid');
+    const list = document.getElementById('listView');
+    const history = document.getElementById('historyView');
+    const continueGrid = document.getElementById('continueGrid');
+    const empty = document.getElementById('emptyHint');
+    const entries = AppState.continueEntries ?? [];
+    grid.style.display = 'none';
+    list.style.display = 'none';
+    history.style.display = 'none';
+    continueGrid.style.display = '';
+    document.getElementById('pageTitle').textContent = '继续观看';
+    document.getElementById('sectionTitle').textContent = '继续观看';
+    document.getElementById('sectionCount').textContent = `${entries.length} 个`;
+    if (!entries.length) {
+        empty.style.display = '';
+        empty.textContent = AppState.privacy ? '隐私库暂无继续观看的内容。' : '暂无继续观看的内容。';
+        continueGrid.replaceChildren();
+        return;
+    }
+    empty.style.display = 'none';
+    continueGrid.replaceChildren(...entries.map(buildContinueRow));
 }
 
 /* ---------- 海报网格 / Inset 列表（M2） ---------- */
@@ -274,6 +288,11 @@ function loadItems() {
 }
 
 function renderItems() {
+    // 当前视图是「继续观看」独立视图时不渲染目录网格（避免后台 loadItems 覆盖视图）
+    if (AppState.nav === 'continue') {
+        renderContinueView();
+        return;
+    }
     const grid = document.getElementById('grid');
     const list = document.getElementById('listView');
     const history = document.getElementById('historyView');
@@ -290,9 +309,7 @@ function renderItems() {
     grid.style.display = AppState.view === 'grid' ? '' : 'none';
     list.style.display = AppState.view === 'grid' ? 'none' : '';
     history.style.display = 'none';
-    // 「继续观看」横滑行只属于首页 / 全部内容视图，收藏与分类页不重复出现
-    const showContinue = (AppState.nav === 'all' || AppState.nav === 'home') && AppState.continueMap.size > 0;
-    document.getElementById('continueSection').style.display = showContinue ? '' : 'none';
+    document.getElementById('continueGrid').style.display = 'none';
     if (!AppState.entries.length) {
         empty.style.display = '';
         empty.textContent = AppState.privacy

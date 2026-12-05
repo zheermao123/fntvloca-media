@@ -164,6 +164,11 @@ function loadNavItem(name) {
     setActiveNav(name);
     document.getElementById('historyView').style.display = 'none';
     document.getElementById('emptyHint').textContent = '媒体库为空，请先在「源管理」中添加本地文件夹或 WebDAV 并扫描。';
+    if (name === 'continue') {
+        // 独立视图：直接渲染继续观看列表（数据由 loadContinue 维护）
+        renderContinueView();
+        return;
+    }
     if (name === 'history') {
         AppState.category = 'all';
         AppState.favorite = 'all';
@@ -251,7 +256,6 @@ function showPrivacyModal(isSetup) {
         <div class="modal-head"><h3>${isSetup ? '设置隐私模式密码' : '进入隐私模式'}</h3><button id="closeModal">取消</button></div>
         <div class="form-row"><label>${isSetup ? '密码（至少 4 位）' : '密码'}</label><input id="privacyPassword" type="password" autocomplete="${isSetup ? 'new-password' : 'current-password'}"></div>
         ${isSetup ? '<div class="form-row"><label>确认密码</label><input id="privacyPassword2" type="password" autocomplete="new-password"></div>' : ''}
-        ${isSetup ? '' : '<div class="detail-overview">忘记密码？可删除用户目录 <b>.fntv/config.json</b> 中的 privacyPasswordHash 字段后重启应用重设。</div>'}
         <div class="modal-foot">
             <button id="privacyUnlock" class="primary">${isSetup ? '保存并进入' : '解锁'}</button>
         </div>`;
@@ -400,14 +404,7 @@ function initEvents() {
 
     buildToolbarControls();
 
-    document.getElementById('continuePrev').addEventListener('click', () => {
-        document.getElementById('continueRow').scrollBy({ left: -560, behavior: 'smooth' });
-    });
-    document.getElementById('continueNext').addEventListener('click', () => {
-        document.getElementById('continueRow').scrollBy({ left: 560, behavior: 'smooth' });
-    });
-
-    // 窗口控制（Windows/Linux 无边框；macOS 使用系统交通灯，platform-mac 隐藏）
+    // 窗口控制（Windows/Linux 自绘红绿灯；macOS 使用系统交通灯，platform-mac 隐藏）
     document.getElementById('winMin').addEventListener('click', () => IPC.send('window-minimize'));
     document.getElementById('winMax').addEventListener('click', () => IPC.send('window-maximize'));
     document.getElementById('winClose').addEventListener('click', () => IPC.send('window-close'));
