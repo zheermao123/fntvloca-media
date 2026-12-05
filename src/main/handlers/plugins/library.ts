@@ -659,11 +659,13 @@ function init(): void {
     registerHandler('library:scan-cancel', (event: IpcMainEvent) => {
         if (scanAbortController) {
             scanAbortController.abort();
-            reply(event, 'library:scan-done', { canceled: true });
             log.i('[library] scan cancel requested');
+            void event;
         } else {
-            reply(event, 'library:scan-done', { canceled: false, error: '当前没有进行中的扫描' });
+            void event;
         }
+        // 不在此处回复 scan-done：完成信号统一由 runScan 收尾回传（带 canceled 标志），
+        // 避免渲染端提前把取消当作完成而清除抑制标志。
     });
 
     // 高频查询的受控 invoke/handle 通道（与下方 send/on 版本并存，行为一致）

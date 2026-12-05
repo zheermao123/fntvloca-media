@@ -230,6 +230,11 @@ function startScan() {
             toast(`扫描失败：${res.error}`, true);
             return;
         }
+        if (res?.canceled) {
+            toast('扫描已取消，已完成部分已入库');
+            refreshAll();
+            return;
+        }
         const offline = res?.offlineSources?.length ? `，离线源 ${res.offlineSources.length} 个（${res.offlineSources.join('、')}）` : '';
         toast(`扫描完成：新增 ${res.added ?? 0}，更新 ${res.updated ?? 0}，移除 ${res.removed ?? 0}${offline}`);
         refreshAll();
