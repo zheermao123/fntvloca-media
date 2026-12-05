@@ -88,7 +88,18 @@ function exposePageApi(): void {
         },
         once(channel: string, listener: PageListener) {
             assertAllowed(RECEIVE_CHANNELS, channel);
-            ipcRenderer.once(channel, wrapListener(channel, listener));
+            let channelListeners = listenerWrappers.get(channel);
+            if (!channelListeners) {
+                channelListeners = new Map();
+                listenerWrappers.set(channel, channelListeners);
+            }
+            const wrapped = (_event: unknown, ...args: unknown[]) => {
+                ipcRenderer.off(channel, wrapped);
+                channelListeners.delete(listener);
+                listener(undefined, ...args);
+            };
+            channelListeners.set(listener, wrapped);
+            ipcRenderer.once(channel, wrapped);
         },
         off(channel: string, listener: PageListener) {
             assertAllowed(RECEIVE_CHANNELS, channel);
