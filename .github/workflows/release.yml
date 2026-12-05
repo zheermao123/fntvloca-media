@@ -250,9 +250,9 @@ jobs:
             }
           }
 
-          Test-Shell 'default-react' 'ui2-renderer/index\.html'
-          $env:FNTV_UI_SHELL = 'classic'
-          Test-Shell 'classic-escape' 'app\.asar/resource/library/index\.html'
+          Test-Shell 'default-classic' 'app\.asar/resource/library/index\.html'
+          $env:FNTV_UI_SHELL = 'react'
+          Test-Shell 'react-opt-in' 'ui2-renderer/index\.html'
           Remove-Item Env:FNTV_UI_SHELL -ErrorAction SilentlyContinue
 
           $uninstaller = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs\fntv') -Filter 'Uninstall*.exe' | Select-Object -First 1
