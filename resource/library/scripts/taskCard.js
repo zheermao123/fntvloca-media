@@ -25,6 +25,7 @@ function setActivity(text, percent, cancellable, kind) {
 }
 
 function updateScanActivity(active, text) {
+    if (!active) AppState.scanCanceling = false;
     setActivity(active ? (text || '扫描媒体库…') : '', active ? 0 : 100, active, 'scan');
 }
 
@@ -44,6 +45,7 @@ function bindTaskActivity() {
         const kind = AppState.activity?.kind || 'scrape';
         const channel = kind === 'scan' ? 'library:scan-cancel' : 'library:scrape-cancel';
         try {
+            if (kind === 'scan') AppState.scanCanceling = true;
             IPC.send(channel);
             setActivity('正在停止任务…', AppState.activity?.percent || 2, false, kind);
         } catch {
@@ -52,6 +54,8 @@ function bindTaskActivity() {
     });
     try {
         IPC.on('library-scan-progress', (_event, progress) => {
+            // 取消后忽略迟到的进度事件，避免活动卡被重新弹开
+            if (AppState.scanCanceling) return;
             if (progress?.sourceName) {
                 setActivity(`正在扫描：${progress.sourceName}（已扫描 ${progress.scanned ?? 0}）`, 0, true, 'scan');
             }
