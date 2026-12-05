@@ -426,6 +426,27 @@ export class SqliteLibraryStore implements LibraryStore {
         }));
     }
 
+    listAllSeasons(): SeasonInfo[] {
+        this.assertOpen();
+        const rows = this.stmt('SELECT * FROM seasons ORDER BY show_id ASC, season ASC')
+            .all() as Array<{
+            show_id: string;
+            season: number;
+            poster_path: string | null;
+            name: string | null;
+            overview: string | null;
+            air_date: string | null;
+        }>;
+        return rows.map((row) => ({
+            showId: row.show_id,
+            season: row.season,
+            posterPath: row.poster_path,
+            name: row.name,
+            overview: row.overview,
+            airDate: row.air_date,
+        }));
+    }
+
     upsertItem(input: NewItem): { item: LibraryItem; created: boolean } {
         this.assertOpen();
         const existing = this.stmt('SELECT id, added_at, title, year, episode_title, metadata_source FROM items WHERE source_id = ? AND file_path = ?')

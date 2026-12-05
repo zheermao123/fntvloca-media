@@ -108,9 +108,21 @@ test('scanLocalFolder respects exclude patterns and honors maxFiles', async () =
     assert.equal(truncated.files.length, 2);
 });
 
+test('scanLocalFolder skips known non-video and small unknown files', async () => {
+    const root = tmpDir();
+    fs.writeFileSync(path.join(root, 'poster.jpg'), Buffer.alloc(2048 * 1024, 1));
+    fs.writeFileSync(path.join(root, 'notes.srt'), 'subtitle');
+    fs.writeFileSync(path.join(root, 'tiny.xyz'), Buffer.alloc(16, 1));
+
+    const result = await scanLocalFolder({ rootPath: root });
+    assert.deepEqual(result.files, []);
+});
+
 test('scanLocalFolder sniffs misnamed video files by header', async () => {
     const root = tmpDir();
-    fs.writeFileSync(path.join(root, 'misnamed.xls'), Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x00, 0x00, 0x00, 0x00]));
+    const misnamed = Buffer.alloc(1024 * 1024);
+    misnamed.set([0x1a, 0x45, 0xdf, 0xa3], 0);
+    fs.writeFileSync(path.join(root, 'misnamed.xls'), misnamed);
     fs.writeFileSync(path.join(root, 'real-excel.xls'), Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]));
     fs.writeFileSync(path.join(root, 'notes.txt'), 'hello world, plain text');
 
@@ -121,11 +133,11 @@ test('scanLocalFolder sniffs misnamed video files by header', async () => {
 
 test('scanLocalFolder sniffs mpeg-ts and mp4 containers with wrong extensions', async () => {
     const root = tmpDir();
-    const ts = Buffer.alloc(192);
+    const ts = Buffer.alloc(1024 * 1024);
     ts[0] = 0x47;
     ts[188] = 0x47;
     fs.writeFileSync(path.join(root, 'stream.tsx'), ts);
-    const mp4 = Buffer.alloc(16);
+    const mp4 = Buffer.alloc(1024 * 1024);
     mp4.write('ftyp', 4);
     fs.writeFileSync(path.join(root, 'clip.xyz'), mp4);
 

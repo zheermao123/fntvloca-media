@@ -6,6 +6,15 @@ export const VIDEO_EXTENSIONS: readonly string[] = [
     '.webm', '.rmvb', '.rm', '.mpg', '.mpeg', '.m4v', '.vob', '.iso', '.strm',
 ];
 
+/** 明确非视频的伴生文件，直接跳过，不再打开嗅探文件头。 */
+const NON_VIDEO_EXTENSIONS = new Set([
+    '.srt', '.ass', '.ssa', '.vtt', '.sup', '.sub', '.nfo', '.xml', '.json', '.txt',
+    '.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.svg', '.ini', '.db',
+    '.zip', '.rar', '.7z', '.pdf', '.mp3', '.flac', '.lrc',
+]);
+
+const UNKNOWN_SNIFF_MIN_SIZE = 1024 * 1024;
+
 const JUNK_DIRS = new Set([
     '$recycle.bin',
     'system volume information',
@@ -227,8 +236,24 @@ export async function scanLocalFolder(options: ScanOptions): Promise<ScanResult>
             if (!entry.isFile()) {
                 continue;
             }
-            if (!isVideoFile(entry.name) && !(await sniffVideoFile(entryPath))) {
+            let stat: fs.Stats;
+            try {
+                stat = await fs.promises.stat(entryPath);
+            } catch (error) {
+                errors.push({
+                    path: entryPath,
+                    message: error instanceof Error ? error.message : String(error),
+                });
                 continue;
+            }
+            if (!isVideoFile(entry.name)) {
+                const extension = path.extname(entry.name).toLowerCase();
+                if (NON_VIDEO_EXTENSIONS.has(extension) || stat.size < UNKNOWN_SNIFF_MIN_SIZE) {
+                    continue;
+                }
+                if (!(await sniffVideoFile(entryPath))) {
+                    continue;
+                }
             }
             if (files.length >= maxFiles) {
                 truncated = true;
@@ -236,22 +261,14 @@ export async function scanLocalFolder(options: ScanOptions): Promise<ScanResult>
                 break;
             }
 
-            try {
-                const stat = await fs.promises.stat(entryPath);
-                files.push({
-                    path: entryPath,
-                    size: stat.size,
-                    mtime: Math.floor(stat.mtimeMs),
-                    isSample: SAMPLE_PATTERN.test(entry.name),
-                });
-                if (options.onProgress && files.length % 200 === 0) {
-                    options.onProgress(files.length);
-                }
-            } catch (error) {
-                errors.push({
-                    path: entryPath,
-                    message: error instanceof Error ? error.message : String(error),
-                });
+            files.push({
+                path: entryPath,
+                size: stat.size,
+                mtime: Math.floor(stat.mtimeMs),
+                isSample: SAMPLE_PATTERN.test(entry.name),
+            });
+            if (options.onProgress && files.length % 200 === 0) {
+                options.onProgress(files.length);
             }
         }
         if (truncated) {

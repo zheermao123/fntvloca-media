@@ -32,9 +32,6 @@ export type ScraperOptions = {
     delayFn?: (ms: number) => Promise<void>;
 };
 
-const MAX_SEASONS = 20;
-
-/** 主语言无中文时依次回退的中文地区：zh-SG（简体）优先，其次 zh-TW / zh-HK */
 const ZH_FALLBACK_LANGUAGES = ['zh-SG', 'zh-TW', 'zh-HK'];
 
 export class LibraryScraper {
@@ -406,7 +403,7 @@ export class LibraryScraper {
         }
         const matchedIds = new Set<string>();
         for (const season of seasons) {
-            if (season < 0 || season > MAX_SEASONS) {
+            if (season < 0) {
                 continue;
             }
             const detail = await this.client.getSeason(tv.id, season);
@@ -465,7 +462,7 @@ export class LibraryScraper {
         // 当前季找不到时，按集号在其他季中就近匹配，避免新增集永远没有集名。
         const fallbackDetails = new Map(currentDetails);
         const missingSeasons = (tv.seasonNumbers ?? [])
-            .filter((season) => season >= 0 && season <= MAX_SEASONS && !fallbackDetails.has(season))
+            .filter((season) => season >= 0 && !fallbackDetails.has(season))
             .sort((a, b) => a - b);
         for (const season of missingSeasons) {
             const detail = await this.client.getSeason(tv.id, season);

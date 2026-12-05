@@ -277,6 +277,11 @@ export class JsonLibraryStore implements LibraryStore {
             .sort((a, b) => a.season - b.season);
     }
 
+    listAllSeasons(): SeasonInfo[] {
+        this.assertOpen();
+        return [...this.data.seasons].sort((a, b) => a.showId.localeCompare(b.showId) || a.season - b.season);
+    }
+
     upsertItem(input: NewItem): { item: LibraryItem; created: boolean } {
         this.assertOpen();
         const index = this.data.items.findIndex(
