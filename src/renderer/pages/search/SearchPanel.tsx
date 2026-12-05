@@ -101,14 +101,11 @@ export function SearchPanel({ onNavigate }: { onNavigate: () => void }) {
                     </button>
                 ))}
             </div>
-            <p className="search-panel__hint">
-                按标题搜索（含剧集名），不支持按文件名搜索；结果最多 {SEARCH_LIMIT} 条，分类过滤基于媒体源内容类型。
-            </p>
             {state.status === 'idle' ? (
                 <>
                     {recent.length > 0 ? (
                         <div className="search-recent" aria-label="最近搜索">
-                            <span className="search-recent__label">最近搜索（仅本次弹层）</span>
+                            <span className="search-recent__label">最近搜索</span>
                             {recent.map((item) => (
                                 <button
                                     key={item}

@@ -162,9 +162,6 @@ export function DetailScrapeActions({
                             ))}
                         </ul>
                     ) : null}
-                    {!searching && results.length === 0 ? (
-                        <p className="detail-match__hint">输入关键词并搜索，选择正确的 TMDB 条目。</p>
-                    ) : null}
                 </div>
             </Dialog>
         </div>
