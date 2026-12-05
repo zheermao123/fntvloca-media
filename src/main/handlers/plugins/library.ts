@@ -11,6 +11,7 @@ import { scanWebdavFolder } from '../../../modules/library/webdav';
 import { encryptSecret, decryptSecret } from '../../../modules/library/credentials';
 import { ingestScanResult } from '../../../modules/library/ingest';
 import type { IngestSummary } from '../../../modules/library/ingest';
+import { selectScanTargets } from '../../../modules/library/scanScope';
 import { LibraryScraper } from '../../../modules/library/scraper';
 import { buildCatalogPage } from '../../../modules/library/catalog';
 import { pickMovieVersions } from '../../../modules/library/movieVersions';
@@ -146,9 +147,17 @@ async function runScan(event: IpcMainEvent, sourceId?: string): Promise<void> {
     const outcome = await scanSingleFlight.run(async () => {
         try {
             const store = getLibraryStore();
-            const targets = sourceId
-                ? [sourceId]
-                : store.listSources().filter((s) => s.type === 'local').map((s) => s.id);
+            const scope = selectScanTargets({
+                sources: store.listSources(),
+                sourceId,
+                privacyUnlocked: isPrivacyUnlocked(),
+            });
+            if ('error' in scope) {
+                reply(event, 'library:scan-done', { error: scope.error });
+                return;
+            }
+            log.i(`[library] scan scope=${scope.scope} targets=${scope.sourceIds.length}`);
+            const targets = scope.sourceIds;
             const totals = { added: 0, updated: 0, removed: 0, skipped: 0 };
             const removedSourceNames: string[] = [];
             for (const id of targets) {
