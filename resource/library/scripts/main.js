@@ -31,6 +31,7 @@ const NAV_COUNT_BADGES = {
     tv: 'countTv',
     anime: 'countAnime',
     others: 'countOthers',
+    continue: 'countContinue',
     favorites: 'countFavorites',
 };
 

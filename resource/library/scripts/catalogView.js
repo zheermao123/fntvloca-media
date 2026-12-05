@@ -95,6 +95,9 @@ function loadContinue() {
         const entries = data?.entries ?? [];
         AppState.continueEntries = entries;
         AppState.continueMap = new Map(entries.map(({ item, state }) => [item.id, pctOf(state)]));
+        const badge = document.getElementById('countContinue');
+        if (badge) badge.textContent = entries.length ? String(entries.length) : '';
+        if (typeof updateNavTitles === 'function') updateNavTitles();
         // 当前视图是「继续观看」时实时重渲染；其余视图仅更新数据
         if (AppState.nav === 'continue') {
             renderContinueView();
