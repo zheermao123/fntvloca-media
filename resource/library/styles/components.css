@@ -36,7 +36,7 @@ select.ios-button { padding-right: 6px; }
 #toolbar button.primary { background: var(--accent); border-color: transparent; color: #fff; font-weight: 600; }
 #toolbar button.primary:hover { background: var(--accent-hover); }
 #toolbar button:disabled { opacity: .48; cursor: default; }
-#toolbar .ui-menu > button { display: flex; align-items: center; gap: 5px; }
+#toolbar .ui-menu > button { display: flex; align-items: center; gap: 6px; }
 
 /* ---------- Continue row ---------- */
 #continueRow {

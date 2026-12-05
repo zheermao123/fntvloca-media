@@ -248,8 +248,9 @@ body.platform-mac #titlebar { padding-left: 78px; }
 
 .toolbar-group > * { flex-shrink: 0; }
 
-/* 海报尺寸分段控件（小 / 中 / 大）——iOS Segmented：均匀 3px 内边距、零月牙缝隙 */
-.toolbar-seg {
+/* 海报尺寸分段控件（小 / 中 / 大）——iOS Segmented：均匀 3px 内边距、零月牙缝隙
+   选择器带 #toolbar 前缀以压过 #toolbar button 通用规则 */
+#toolbar .toolbar-seg {
     display: inline-flex;
     align-items: center;
     gap: 2px;
@@ -260,8 +261,8 @@ body.platform-mac #titlebar { padding-left: 78px; }
     background: rgba(120, 120, 128, 0.24);   /* 深色默认 */
     flex-shrink: 0;
 }
-body.theme-light .toolbar-seg { background: rgba(118, 118, 128, 0.14); }
-.toolbar-seg button {
+body.theme-light #toolbar .toolbar-seg { background: rgba(118, 118, 128, 0.14); }
+#toolbar .toolbar-seg button {
     height: 28px;
     min-width: 30px;
     padding: 0 10px;
@@ -274,12 +275,12 @@ body.theme-light .toolbar-seg { background: rgba(118, 118, 128, 0.14); }
     white-space: nowrap;
     flex-shrink: 0;
 }
-.toolbar-seg button.active {
+#toolbar .toolbar-seg button.active {
     background: #2c2c2e;                      /* 深色选中浮起卡片 */
     color: var(--text);
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
 }
-body.theme-light .toolbar-seg button.active { background: #ffffff; }
+body.theme-light #toolbar .toolbar-seg button.active { background: #ffffff; }
 
 /* ---------- 主内容区 ---------- */
 #content {
