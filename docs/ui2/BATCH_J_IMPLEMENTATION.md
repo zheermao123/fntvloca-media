@@ -28,4 +28,6 @@
 - `npm test`：302/302。
 - `renderer:typecheck`、`renderer:build`：通过。
 - `formatScanResult` 输出不再包含“跳过”；刮削汇总仍包含“跳过”。
-- 打包版 CI/安装验证待补充。
+- CI：run `47488240543` 成功；`FNMedia_3.5.9_win_x64.exe` 139,665,248 字节，SHA256 `D9ED42CE3DEC259A72DD36AB55A5E73271FF4219DAE10C9D165E40CFCFB5A71D`。
+- 已安装 3.5.9；安装前备份 `C:\Users\Administrator\.fntv-backup-20261205-142344-pre359`。
+- 打包版实测：库维护页点击“开始扫描”，操作记录显示“扫描完成：新增 1，更新 0，移除 0”，不含“跳过”；无运行时异常。
