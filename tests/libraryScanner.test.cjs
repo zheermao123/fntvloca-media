@@ -147,3 +147,54 @@ test('scanLocalFolder sniffs mpeg-ts and mp4 containers with wrong extensions', 
         ['clip.xyz', 'stream.tsx']
     );
 });
+
+
+/* ---------- Batch N：并发工作池与取消支持 ---------- */
+
+test('scanLocalFolder concurrency option yields the same file set', async () => {
+    const root = tmpDir();
+    for (let dirIndex = 0; dirIndex < 4; dirIndex += 1) {
+        const sub = path.join(root, `Season ${dirIndex + 1}`);
+        fs.mkdirSync(sub, { recursive: true });
+        for (let fileIndex = 0; fileIndex < 5; fileIndex += 1) {
+            fs.writeFileSync(path.join(sub, `S01E0${fileIndex + 1}.mkv`), 'v');
+        }
+    }
+    const serial = await scanLocalFolder({ rootPath: root, concurrency: 1 });
+    const pooled = await scanLocalFolder({ rootPath: root, concurrency: 6 });
+    const pathsOf = (result) => result.files.map((file) => file.path).sort().join('|');
+    assert.equal(pathsOf(serial), pathsOf(pooled));
+    assert.equal(pooled.files.length, 20);
+    assert.equal(pooled.truncated, false);
+    assert.equal(serial.truncated, false);
+});
+
+test('scanLocalFolder with pre-aborted signal returns no files', async () => {
+    const root = tmpDir();
+    fs.mkdirSync(root, { recursive: true });
+    fs.writeFileSync(path.join(root, 'movie.mkv'), 'v');
+    const controller = new AbortController();
+    controller.abort();
+    const result = await scanLocalFolder({ rootPath: root, signal: controller.signal });
+    assert.equal(result.files.length, 0);
+});
+
+test('scanLocalFolder stops scheduling new work once aborted mid-scan', async () => {
+    const root = tmpDir();
+    for (let dirIndex = 0; dirIndex < 4; dirIndex += 1) {
+        const sub = path.join(root, `Pack ${dirIndex + 1}`);
+        fs.mkdirSync(sub, { recursive: true });
+        for (let fileIndex = 0; fileIndex < 100; fileIndex += 1) {
+            fs.writeFileSync(path.join(sub, `S01E${String(fileIndex + 1).padStart(3, '0')}.mkv`), 'v');
+        }
+    }
+    const controller = new AbortController();
+    const result = await scanLocalFolder({
+        rootPath: root,
+        signal: controller.signal,
+        onProgress: () => controller.abort(),
+    });
+    // 进度回调（每 200 个文件）触发取消：已扫描部分保留，剩余目录不再入队
+    assert.ok(result.files.length >= 200, `expected at least 200 files, got ${result.files.length}`);
+    assert.ok(result.files.length < 400, `expected partial scan after abort, got ${result.files.length}`);
+});

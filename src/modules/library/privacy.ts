@@ -98,3 +98,33 @@ export function verifyPrivacyPassword(password: string, stored: string | null | 
     const derived = crypto.scryptSync(password, salt, expected.length, { N: n });
     return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
 }
+
+export type PrivacyPasswordChangeResult =
+    | { ok: true; hash: string }
+    | { ok: false; error: string; /** 原密码错误时主进程延迟回包，防爆破 */ delayMs?: number };
+
+/**
+ * 修改隐私密码的核心校验（无副作用；哈希写入由调用方完成）：
+ * 必须同时满足 已解锁 + 原密码校验通过 + 新密码合法。
+ */
+export function changePrivacyPassword(params: {
+    oldPassword?: unknown;
+    newPassword?: unknown;
+    currentHash: string | null | undefined;
+    unlocked: boolean;
+}): PrivacyPasswordChangeResult {
+    if (!params.unlocked) {
+        return { ok: false, error: '需要先解锁隐私模式' };
+    }
+    if (!params.currentHash) {
+        return { ok: false, error: '尚未设置隐私密码' };
+    }
+    const oldPassword = typeof params.oldPassword === 'string' ? params.oldPassword : '';
+    if (!verifyPrivacyPassword(oldPassword, params.currentHash)) {
+        return { ok: false, error: '原密码错误', delayMs: 1000 };
+    }
+    if (!isValidPrivacyPassword(params.newPassword)) {
+        return { ok: false, error: `新密码至少 ${PRIVACY_PASSWORD_MIN_LENGTH} 位` };
+    }
+    return { ok: true, hash: hashPrivacyPassword(params.newPassword) };
+}

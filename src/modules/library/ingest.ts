@@ -101,6 +101,9 @@ async function enrichWithNfo(videoPath: string, parsed: NameParseResult): Promis
     return enrich;
 }
 
+/** 新增/变更文件在事务外的并发读取度（NFO + 本地海报） */
+export const INGEST_READ_CONCURRENCY = 6;
+
 export async function ingestScanResult(
     store: LibraryStore,
     sourceId: string,
@@ -146,6 +149,13 @@ export async function ingestScanResult(
         videosPerDir.set(dir, (videosPerDir.get(dir) ?? 0) + 1);
     }
 
+    // ---- 阶段一（事务外）：解析文件名并按有限并发读取 NFO / 本地海报 ----
+    type PendingEntry = {
+        file: (typeof scan.files)[number];
+        parsed: NameParseResult;
+        enrich: Partial<LibraryItem>;
+    };
+    const pending: PendingEntry[] = [];
     for (const file of scan.files) {
         const fileName = path.basename(file.path);
         const parsed = parseVideoName(fileName);
@@ -160,138 +170,172 @@ export async function ingestScanResult(
             keptIds.add(previous.id);
             continue;
         }
+        pending.push({ file, parsed, enrich: {} });
+    }
 
-        // 隐私源：严格按文件夹聚合（第一层文件夹 = 一部"剧集"，标题=文件夹名，集号按文件名自然序）；
-        // 源根散文件归入"以源名命名"的剧集（一个隐私源 = 一部剧）。
-        // 不做命名解析、不做花絮过滤、不读 NFO/不联网刮削；仅使用本地同名封面图。
-        if (isPrivateSource) {
-            const poster = await findPosterForVideo(file.path).catch(() => null);
-            const folder = relativeDirsOf(file.path, sourceRoot)[0] ?? null;
-            const groupName = folder ?? privateSourceName;
-            const groupKey = privateFolderGroupKey(sourceId, folder ?? PRIVATE_ROOT_GROUP);
-            let privateShowId = showIdsByGroupKey.get(groupKey) ?? null;
-            if (!privateShowId) {
-                privateShowId = store.upsertShow({ sourceId, groupKey, title: groupName, year: null }).show.id;
-                showIdsByGroupKey.set(groupKey, privateShowId);
+    let cursor = 0;
+    const readers = Array.from(
+        { length: Math.min(INGEST_READ_CONCURRENCY, Math.max(1, pending.length)) },
+        async () => {
+            while (cursor < pending.length) {
+                const entry = pending[cursor];
+                cursor += 1;
+                try {
+                    if (isPrivateSource) {
+                        const poster = await findPosterForVideo(entry.file.path).catch(() => null);
+                        if (poster) {
+                            entry.enrich.posterPath = poster;
+                        }
+                    } else if (readNfo) {
+                        entry.enrich = await enrichWithNfo(entry.file.path, entry.parsed);
+                    }
+                } catch (error) {
+                    log.w('[library] ingest read failed for', entry.file.path, error);
+                }
             }
+        }
+    );
+    await Promise.all(readers);
+
+    // ---- 阶段二（单事务）：批量 upsert + 末尾清理，消除逐条 fsync 开销 ----
+    store.runInTransaction(() => {
+        for (const entry of pending) {
+            const file = entry.file;
+            const parsed = entry.parsed;
+            const enrich = entry.enrich;
+
+            // 隐私源：严格按文件夹聚合（第一层文件夹 = 一部"剧集"，标题=文件夹名，集号按文件名自然序）；
+            // 源根散文件归入"以源名命名"的剧集（一个隐私源 = 一部剧）。
+            // 不做命名解析、不做花絮过滤、不读 NFO/不联网刮削；仅使用本地同名封面图。
+            if (isPrivateSource) {
+                const poster = enrich.posterPath ?? null;
+                const folder = relativeDirsOf(file.path, sourceRoot)[0] ?? null;
+                const groupName = folder ?? privateSourceName;
+                const groupKey = privateFolderGroupKey(sourceId, folder ?? PRIVATE_ROOT_GROUP);
+                let privateShowId = showIdsByGroupKey.get(groupKey) ?? null;
+                if (!privateShowId) {
+                    privateShowId = store.upsertShow({ sourceId, groupKey, title: groupName, year: null }).show.id;
+                    showIdsByGroupKey.set(groupKey, privateShowId);
+                }
+                const { item, created } = store.upsertItem({
+                    sourceId,
+                    kind: 'episode',
+                    showId: privateShowId,
+                    title: groupName,
+                    originalTitle: originalTitleOf(file.path),
+                    year: null,
+                    season: 1,
+                    episode: privateEpisodeIndex.get(file.path) ?? 1,
+                    episodeTitle: originalTitleOf(file.path),
+                    filePath: file.path,
+                    fileSize: file.size,
+                    mtime: file.mtime,
+                    resolution: parsed.resolution,
+                });
+                if (poster) {
+                    store.updateItemMetadata(item.id, { posterPath: poster });
+                }
+                // 只有文件事实（大小/修改时间）变化才计“更新”；纯元数据刷新不算。
+                if (created) {
+                    summary.added += 1;
+                } else {
+                    summary.updated += 1;
+                }
+                keptIds.add(item.id);
+                continue;
+            }
+
+            // 文件夹感知：剧名取目录、季号取季目录、集数取文件名数字（Kodi/Jellyfin 惯例），
+            // 解析不出剧集特征时回退为文件名解析（电影、根目录文件等）。
+            const folderCtx = resolveFolderEpisodeContext(relativeDirsOf(file.path, sourceRoot), path.basename(file.path), {
+                folderVideoCount: videosPerDir.get(path.dirname(file.path)) ?? 0,
+            });
+            // 方括号发布命名（如 [DBD-Raws][Kaijuu 8 Gou][01][1080P]）清洗后文件名为空，
+            // 但只要目录能推导出剧名（folderCtx）就仍然有效；两者都没有才跳过。
+            if (parsed.title.length === 0 && (folderCtx === null || folderCtx.showTitle.length === 0)) {
+                summary.skipped += 1;
+                continue;
+            }
+
+            let showId: string | null = null;
+            let title = folderCtx ? folderCtx.showTitle : parsed.title;
+            let year = folderCtx ? (folderCtx.year ?? parsed.year) : parsed.year;
+            let season = folderCtx ? folderCtx.season : parsed.season;
+            let episode = folderCtx ? folderCtx.episode : parsed.episode;
+            if (!folderCtx && episode !== null && isNoisyNonEpisodeName(path.basename(file.path))) {
+                episode = null;
+            }
+
+            if (episode !== null) {
+                // 分组键只使用目录派生年份：文件名里的年份（如 "一人之下 2026.S06E01"）不参与分组，避免同剧按季拆散
+                const keyYear = folderCtx ? folderCtx.year : null;
+                const groupKey = buildShowKey(title, keyYear);
+                let cachedShowId = showIdsByGroupKey.get(groupKey);
+                if (!cachedShowId) {
+                    const result = store.upsertShow({
+                        sourceId,
+                        groupKey,
+                        title,
+                        year,
+                    });
+                    cachedShowId = result.show.id;
+                    showIdsByGroupKey.set(groupKey, cachedShowId);
+                }
+                showId = cachedShowId;
+            }
+
+            if (enrich.title) {
+                title = enrich.title;
+            }
+            if (enrich.year !== undefined && enrich.year !== null) {
+                year = enrich.year;
+            }
+
             const { item, created } = store.upsertItem({
                 sourceId,
-                kind: 'episode',
-                showId: privateShowId,
-                title: groupName,
+                kind: episode !== null ? 'episode' : 'movie',
+                showId,
+                title,
                 originalTitle: originalTitleOf(file.path),
-                year: null,
-                season: 1,
-                episode: privateEpisodeIndex.get(file.path) ?? 1,
-                episodeTitle: originalTitleOf(file.path),
+                year,
+                season: enrich.season ?? season,
+                episode: enrich.episode ?? episode,
+                episodeTitle: parsed.episodeTitle,
                 filePath: file.path,
                 fileSize: file.size,
                 mtime: file.mtime,
                 resolution: parsed.resolution,
             });
-            if (poster) {
-                store.updateItemMetadata(item.id, { posterPath: poster });
+
+            const hasEnrichment =
+                enrich.title !== undefined ||
+                enrich.overview !== undefined ||
+                enrich.rating !== undefined ||
+                enrich.runtime !== undefined ||
+                enrich.tmdbId !== undefined ||
+                enrich.posterPath !== undefined;
+            if (hasEnrichment) {
+                store.updateItemMetadata(item.id, enrich);
             }
+
             // 只有文件事实（大小/修改时间）变化才计“更新”；纯元数据刷新不算。
+            // 走到这里说明文件事实必然变化（未变更文件在阶段一已跳过）。
             if (created) {
                 summary.added += 1;
-            } else if (previous && (previous.fileSize !== file.size || previous.mtime !== file.mtime)) {
+            } else {
                 summary.updated += 1;
             }
             keptIds.add(item.id);
-            continue;
         }
 
-        // 文件夹感知：剧名取目录、季号取季目录、集数取文件名数字（Kodi/Jellyfin 惯例），
-        // 解析不出剧集特征时回退为文件名解析（电影、根目录文件等）。
-        const folderCtx = resolveFolderEpisodeContext(relativeDirsOf(file.path, sourceRoot), fileName, {
-            folderVideoCount: videosPerDir.get(path.dirname(file.path)) ?? 0,
-        });
-        // 方括号发布命名（如 [DBD-Raws][Kaijuu 8 Gou][01][1080P]）清洗后文件名为空，
-        // 但只要目录能推导出剧名（folderCtx）就仍然有效；两者都没有才跳过。
-        if (parsed.title.length === 0 && (folderCtx === null || folderCtx.showTitle.length === 0)) {
-            summary.skipped += 1;
-            continue;
+        const removed = store.removeItemsExcept(sourceId, [...keptIds]);
+        summary.removed = removed.length;
+
+        const source = store.getSource(sourceId);
+        if (source) {
+            store.updateSource({ ...source, lastScanAt: Date.now() });
         }
-
-        let showId: string | null = null;
-        let title = folderCtx ? folderCtx.showTitle : parsed.title;
-        let year = folderCtx ? (folderCtx.year ?? parsed.year) : parsed.year;
-        let season = folderCtx ? folderCtx.season : parsed.season;
-        let episode = folderCtx ? folderCtx.episode : parsed.episode;
-        if (!folderCtx && episode !== null && isNoisyNonEpisodeName(fileName)) {
-            episode = null;
-        }
-
-        if (episode !== null) {
-            // 分组键只使用目录派生年份：文件名里的年份（如 "一人之下 2026.S06E01"）不参与分组，避免同剧按季拆散
-            const keyYear = folderCtx ? folderCtx.year : null;
-            const groupKey = buildShowKey(title, keyYear);
-            let cachedShowId = showIdsByGroupKey.get(groupKey);
-            if (!cachedShowId) {
-                const result = store.upsertShow({
-                    sourceId,
-                    groupKey,
-                    title,
-                    year,
-                });
-                cachedShowId = result.show.id;
-                showIdsByGroupKey.set(groupKey, cachedShowId);
-            }
-            showId = cachedShowId;
-        }
-
-        const enrich = readNfo ? await enrichWithNfo(file.path, parsed) : {};
-        if (enrich.title) {
-            title = enrich.title;
-        }
-        if (enrich.year !== undefined && enrich.year !== null) {
-            year = enrich.year;
-        }
-
-        const { item, created } = store.upsertItem({
-            sourceId,
-            kind: episode !== null ? 'episode' : 'movie',
-            showId,
-            title,
-            originalTitle: originalTitleOf(file.path),
-            year,
-            season: enrich.season ?? season,
-            episode: enrich.episode ?? episode,
-            episodeTitle: parsed.episodeTitle,
-            filePath: file.path,
-            fileSize: file.size,
-            mtime: file.mtime,
-            resolution: parsed.resolution,
-        });
-
-        const hasEnrichment =
-            enrich.title !== undefined ||
-            enrich.overview !== undefined ||
-            enrich.rating !== undefined ||
-            enrich.runtime !== undefined ||
-            enrich.tmdbId !== undefined ||
-            enrich.posterPath !== undefined;
-        if (hasEnrichment) {
-            store.updateItemMetadata(item.id, enrich);
-        }
-
-        // 只有文件事实（大小/修改时间）变化才计“更新”；纯元数据刷新不算。
-        if (created) {
-            summary.added += 1;
-        } else if (previous && (previous.fileSize !== file.size || previous.mtime !== file.mtime)) {
-            summary.updated += 1;
-        }
-        keptIds.add(item.id);
-    }
-
-    const removed = store.removeItemsExcept(sourceId, [...keptIds]);
-    summary.removed = removed.length;
-
-    const source = store.getSource(sourceId);
-    if (source) {
-        store.updateSource({ ...source, lastScanAt: Date.now() });
-    }
+    });
 
     log.i(
         `[library] ingest source=${sourceId} added=${summary.added} updated=${summary.updated} removed=${summary.removed} skipped=${summary.skipped}`

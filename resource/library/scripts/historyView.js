@@ -18,8 +18,9 @@ function buildHistoryRow(entry) {
     const row = document.createElement('div');
     row.className = 'list-card';
     row.dataset.itemId = entry.itemId;
+    // 隐私库：直接展示视频文件名，不加 SxxExx 前缀
     const label = entry.kind === 'episode'
-        ? `S${String(entry.season ?? 0).padStart(2, '0')}E${String(entry.episode ?? 0).padStart(2, '0')} ${entry.episodeTitle || ''}`
+        ? (AppState.privacy ? (entry.episodeTitle || '视频') : `S${String(entry.season ?? 0).padStart(2, '0')}E${String(entry.episode ?? 0).padStart(2, '0')} ${entry.episodeTitle || ''}`)
         : '电影';
     row.innerHTML = `
         <span></span>
@@ -46,13 +47,14 @@ function loadHistory() {
     const list = document.getElementById('listView');
     const historyBox = document.getElementById('historyView');
     const empty = document.getElementById('emptyHint');
-    const section = document.getElementById('sectionTitle');
+    const pageTitle = document.getElementById('pageTitle');
     const sectionCount = document.getElementById('sectionCount');
-    document.getElementById('continueSection').style.display = 'none';
+    document.getElementById('continueGrid').style.display = 'none';
     grid.style.display = 'none';
     list.style.display = 'none';
     historyBox.style.display = '';
-    section.textContent = '观看历史';
+    pageTitle.textContent = '观看历史';
+    document.getElementById('sectionTitle').textContent = '观看历史';
     sectionCount.textContent = '';
     showSkeleton();
     ClassicIPC.requestQueued('library:history', { limit: 50, private: AppState.privacy }, 'library:history-info').then((data) => {

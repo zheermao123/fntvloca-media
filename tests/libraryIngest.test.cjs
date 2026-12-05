@@ -186,3 +186,42 @@ test('ingestScanResult groups series folders with bare-numbered episodes', async
         store.close();
     }
 });
+
+
+/* ---------- Batch N：事务外并发读取 + 单事务批量提交 ---------- */
+
+test('ingestScanResult keeps watch state consistent under single-transaction commit', async () => {
+    const root = tmpDir();
+    writeTree(root, {
+        'TV/Show A/Season 1/Show.A.S01E01.mkv': 'v',
+        'TV/Show A/Season 1/Show.A.S01E02.mkv': 'v',
+        'TV/Show A/Season 1/Show.A.S01E03.mkv': 'v',
+    });
+    const store = createJsonLibraryStore(path.join(root, 'library.json'));
+    try {
+        const source = store.addSource({ type: 'local', name: 'Bulk', config: { rootPath: root } });
+        const first = await scanLocalFolder({ rootPath: root });
+        const firstSummary = await ingestScanResult(store, source.id, first);
+        assert.equal(firstSummary.added, 3);
+
+        // 记录观看状态后重新扫描：文件事实未变化 → 全部跳过，状态保留
+        const episode = store.listItems({ showId: store.listShows()[0].id })[0];
+        store.markPlaybackStart(episode.id);
+        const secondScan = await scanLocalFolder({ rootPath: root });
+        const secondSummary = await ingestScanResult(store, source.id, secondScan);
+        assert.equal(secondSummary.added, 0);
+        assert.equal(secondSummary.updated, 0);
+        assert.equal(secondSummary.removed, 0);
+        assert.equal(store.getWatchState(episode.id).playCount, 1);
+
+        // 变更一个文件事实（mtime）：并发读取后单事务更新，其余条目不受影响
+        fs.utimesSync(path.join(root, 'TV/Show A/Season 1/Show.A.S01E02.mkv'), new Date(), new Date());
+        const thirdScan = await scanLocalFolder({ rootPath: root });
+        const thirdSummary = await ingestScanResult(store, source.id, thirdScan);
+        assert.equal(thirdSummary.updated, 1);
+        assert.equal(thirdSummary.removed, 0);
+        assert.equal(store.listItems({ showId: store.listShows()[0].id }).length, 3);
+    } finally {
+        store.close();
+    }
+});

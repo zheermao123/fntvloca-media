@@ -261,7 +261,7 @@ function openSeasonDetail(showId, season) {
         const poster = data.seasonInfo?.posterPath || data.show.posterPath;
         const backdrop = data.show.backdropPath || poster;
         renderDetailHead({
-            title: `${data.show.title}${current ? ` 第 ${current} 季` : ''}`,
+            title: AppState.privacy ? data.show.title : `${data.show.title}${current ? ` 第 ${current} 季` : ''}`,
             poster,
             backdrop,
             overview: data.show.overview,

@@ -2,6 +2,7 @@
 const AppState = {
     query: '',
     category: 'all',
+    nav: 'all',
     privacy: false,
     favorite: 'all',
     watched: 'all',

@@ -730,3 +730,139 @@ test('scraper prefers zh-SG (simplified) over zh-TW when primary lacks Chinese',
         store.close();
     }
 });
+
+
+/* ---------- Batch N：去重延迟 / 图片并发池 / 取消支持 ---------- */
+
+test('scrapeLibrary throttles once per item instead of twice', async () => {
+    const store = createJsonLibraryStore(path.join(tmpDir(), 'db.json'));
+    try {
+        const source = store.addSource({ type: 'local', name: 'S' });
+        store.upsertItem({ sourceId: source.id, kind: 'movie', title: 'Inception', year: 2010, filePath: 'p1' });
+        const { show } = store.upsertShow({ sourceId: source.id, groupKey: 'got@2011', title: 'Game of Thrones', year: 2011 });
+        store.upsertItem({ sourceId: source.id, kind: 'episode', showId: show.id, title: 'Game of Thrones', season: 1, episode: 1, filePath: 'e1' });
+
+        let delayCalls = 0;
+        const transport = makeTransport();
+        // 季/集名已有中文（与真实刮削结果一致），排除中文回退路径的额外节流
+        const seasonRoute = JSON.stringify({
+            name: '第 1 季',
+            poster_path: '/season1.jpg',
+            episodes: [
+                { episode_number: 1, name: '临冬城', still_path: null },
+                { episode_number: 2, name: '国王大道', still_path: null },
+            ],
+        });
+        const originalGetJson = transport.getJson;
+        transport.getJson = async (url) => {
+            if (url.includes('/tv/1399/season/1')) {
+                transport.calls.push({ url, binary: false });
+                return JSON.parse(seasonRoute);
+            }
+            return originalGetJson(url);
+        };
+        const scraper = makeScraper(store, tmpDir(), transport, {
+            delayMs: 2,
+            delayFn: async () => { delayCalls += 1; },
+        });
+        const summary = await scraper.scrapeLibrary();
+        assert.equal(summary.scraped, 2);
+        // 电影 1 次（scrapeMovie 入口）+ 剧集 1 次（scrapeShow 入口），循环内不再重复休眠
+        assert.equal(delayCalls, 2);
+    } finally {
+        store.close();
+    }
+});
+
+test('episode stills download through a bounded concurrency pool', async () => {
+    const store = createJsonLibraryStore(path.join(tmpDir(), 'db.json'));
+    try {
+        const source = store.addSource({ type: 'local', name: 'S' });
+        const { show } = store.upsertShow({ sourceId: source.id, groupKey: 'got@2011', title: 'Game of Thrones', year: 2011 });
+        for (let index = 1; index <= 6; index += 1) {
+            store.upsertItem({
+                sourceId: source.id, kind: 'episode', showId: show.id,
+                title: 'Game of Thrones', season: 1, episode: index, filePath: `e${index}`,
+            });
+        }
+        const seasonWithManyStills = JSON.stringify({
+            name: 'Season 1',
+            poster_path: '/season1.jpg',
+            episodes: Array.from({ length: 6 }, (_, i) => ({
+                episode_number: i + 1,
+                name: `Episode ${i + 1}`,
+                still_path: `/still${i + 1}.jpg`,
+            })),
+        });
+        const calls = [];
+        let inFlight = 0;
+        let maxInFlight = 0;
+        const transport = {
+            calls,
+            getJson: async (url) => {
+                calls.push({ url, binary: false });
+                if (url.includes('/search/tv')) { return JSON.parse(SEARCH_TV); }
+                if (url.includes('/tv/1399/season/1')) { return JSON.parse(seasonWithManyStills); }
+                if (url.includes('/tv/1399')) { return JSON.parse(TV_DETAIL); }
+                return { results: [] };
+            },
+            getBinary: async (url) => {
+                calls.push({ url, binary: true });
+                inFlight += 1;
+                maxInFlight = Math.max(maxInFlight, inFlight);
+                await new Promise((resolve) => setTimeout(resolve, 12));
+                inFlight -= 1;
+                return Buffer.from('img');
+            },
+        };
+        const scraper = makeScraper(store, tmpDir(), transport, { imageConcurrency: 2 });
+        const summary = await scraper.scrapeLibrary();
+        assert.equal(summary.scraped, 1);
+        assert.ok(maxInFlight > 1, `expected concurrent downloads, max=${maxInFlight}`);
+        assert.ok(maxInFlight <= 2, `expected pool limit respected, max=${maxInFlight}`);
+        const episodes = store.listItems({ showId: show.id, sort: 'title' });
+        for (const episode of episodes) {
+            assert.ok(episode.posterPath !== null, `episode ${episode.episode} still missing`);
+            assert.equal(episode.episodeTitle, `Episode ${episode.episode}`);
+        }
+    } finally {
+        store.close();
+    }
+});
+
+test('scrapeLibrary stops promptly when aborted mid-run', async () => {
+    const store = createJsonLibraryStore(path.join(tmpDir(), 'db.json'));
+    try {
+        const source = store.addSource({ type: 'local', name: 'S' });
+        store.upsertItem({ sourceId: source.id, kind: 'movie', title: 'Inception', year: 2010, filePath: 'p1' });
+        store.upsertItem({ sourceId: source.id, kind: 'movie', title: 'Inception Two', year: 2011, filePath: 'p2' });
+        const transport = makeTransport();
+        const scraper = makeScraper(store, tmpDir(), transport);
+        const controller = new AbortController();
+        const summary = await scraper.scrapeLibrary({
+            signal: controller.signal,
+            onProgress: () => controller.abort(),
+        });
+        assert.equal(summary.canceled, true);
+        assert.equal(summary.scraped, 1, 'first item completes, second is skipped');
+    } finally {
+        store.close();
+    }
+});
+
+test('scrapeItem with pre-aborted signal short-circuits without network calls', async () => {
+    const store = createJsonLibraryStore(path.join(tmpDir(), 'db.json'));
+    try {
+        const source = store.addSource({ type: 'local', name: 'S' });
+        const { item } = store.upsertItem({ sourceId: source.id, kind: 'movie', title: 'Inception', year: 2010, filePath: 'p1' });
+        const transport = makeTransport();
+        const scraper = makeScraper(store, tmpDir(), transport);
+        const controller = new AbortController();
+        controller.abort();
+        const summary = await scraper.scrapeItem(item.id, { signal: controller.signal });
+        assert.equal(summary.canceled, true);
+        assert.equal(transport.calls.length, 0);
+    } finally {
+        store.close();
+    }
+});

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Notification } from 'electron';
+import { app, BrowserWindow, dialog, Notification, powerMonitor } from 'electron';
 import { spawn, ChildProcess } from 'child_process';
 import * as path from 'path';
 import * as fs from 'fs';
@@ -12,6 +12,7 @@ import * as log from '../modules/logger';
 import { getMainWindow } from './common/mainwin';
 import { isTrusted, showCertificateTrustDialog } from '../modules/cert_trust';
 import { startProxyProcess, shutdownProxyProcess } from './common/proxy';
+import { isPrivacyUnlocked, setPrivacyUnlocked } from '../modules/library/privacy';
 
 // 禁用输入法自动切换
 app.commandLine.appendSwitch('--lang', 'en-US');
@@ -19,6 +20,25 @@ app.commandLine.appendSwitch('--disable-features', 'VizDisplayCompositor');
 
 let mainWindow: BrowserWindow | null = null;
 let proxyProcess: ChildProcess | null = null;
+
+/**
+ * 隐私库自动上锁：窗口隐藏（最小化到托盘）、系统锁屏、休眠时，
+ * 若隐私库处于解锁状态立即复位并通知渲染层切回公开库。
+ */
+function setupPrivacyAutoLock(window: BrowserWindow): void {
+    const lockIfUnlocked = (reason: string) => {
+        if (isPrivacyUnlocked()) {
+            setPrivacyUnlocked(false);
+            log.info(`[privacy] 隐私库已自动上锁（${reason}）`);
+            if (!window.isDestroyed()) {
+                window.webContents.send('library:privacy-auto-locked', { reason });
+            }
+        }
+    };
+    window.on('hide', () => lockIfUnlocked('window-hidden'));
+    powerMonitor.on('lock-screen', () => lockIfUnlocked('lock-screen'));
+    powerMonitor.on('suspend', () => lockIfUnlocked('suspend'));
+}
 
 const gotTheLock = app.requestSingleInstanceLock();
 
@@ -83,6 +103,9 @@ if (!gotTheLock) {
 
             // 设置窗口关闭事件
             setupWindowEvents(mainWindow);
+
+            // 隐私库自动上锁（最小化到托盘 / 锁屏 / 休眠）
+            setupPrivacyAutoLock(mainWindow);
 
             // 设置全屏切换
             winctrl.setupFullScreenToggle(mainWindow);

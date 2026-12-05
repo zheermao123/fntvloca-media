@@ -51,6 +51,10 @@ export type ScanOptions = {
     maxDepth?: number;
     maxFiles?: number;
     onProgress?: (scanned: number) => void;
+    /** 目录级并发度（默认 6，上限 16）；SMB/网络盘可显著提速 */
+    concurrency?: number;
+    /** 取消信号：触发后停止入队新目录，等待在途目录完成并安全返回 */
+    signal?: AbortSignal;
 };
 
 const SAMPLE_PATTERN = /\bsample\b/i;
@@ -169,6 +173,8 @@ export async function scanLocalFolder(options: ScanOptions): Promise<ScanResult>
     const maxDepth = options.maxDepth ?? 12;
     const maxFiles = options.maxFiles ?? 200000;
     const excludePatterns = options.excludePatterns ?? [];
+    const concurrency = Math.max(1, Math.min(16, options.concurrency ?? 6));
+    const signal = options.signal;
     const files: ScannedFile[] = [];
     const errors: ScanError[] = [];
     let truncated = false;
@@ -199,82 +205,122 @@ export async function scanLocalFolder(options: ScanOptions): Promise<ScanResult>
     const queue: Array<{ dir: string; relative: string; depth: number }> = [
         { dir: rootPath, relative: '', depth: 0 },
     ];
+    let active = 0;
 
-    while (queue.length > 0) {
-        const current = queue.shift();
-        if (!current) {
-            break;
-        }
-        if (current.depth > maxDepth) {
-            continue;
-        }
-        if (current.relative.length > 0 && isExcluded(current.relative, excludePatterns)) {
-            continue;
-        }
-
-        let entries: fs.Dirent[];
-        try {
-            entries = await fs.promises.readdir(current.dir, { withFileTypes: true });
-        } catch (error) {
-            errors.push({
-                path: current.dir,
-                message: error instanceof Error ? error.message : String(error),
-            });
-            continue;
-        }
-
-        for (const entry of entries) {
-            const entryPath = path.join(current.dir, entry.name);
-            const relativePath = current.relative.length > 0 ? `${current.relative}/${entry.name}` : entry.name;
-
-            if (entry.isDirectory()) {
-                if (!shouldSkipDir(entry.name)) {
-                    queue.push({ dir: entryPath, relative: relativePath, depth: current.depth + 1 });
+    await new Promise<void>((resolve) => {
+        const finished = () => {
+            if (active === 0) {
+                resolve();
+            }
+        };
+        /** 目录级异步工作池：并发 readdir + stat，SMB/大目录显著快于单队列串行 */
+        const pump = () => {
+            if (truncated) {
+                queue.length = 0;
+            }
+            if (signal?.aborted) {
+                // 取消：不再入队新目录，等在途目录收尾
+                queue.length = 0;
+            }
+            while (queue.length > 0 && active < concurrency) {
+                const current = queue.shift();
+                if (!current) {
+                    break;
                 }
-                continue;
+                active += 1;
+                void processDir(current)
+                    .catch((error) => {
+                        errors.push({
+                            path: current.dir,
+                            message: error instanceof Error ? error.message : String(error),
+                        });
+                    })
+                    .finally(() => {
+                        active -= 1;
+                        pump();
+                    });
             }
-            if (!entry.isFile()) {
-                continue;
+            finished();
+        };
+        const processDir = async (current: { dir: string; relative: string; depth: number }): Promise<void> => {
+            if (current.depth > maxDepth) {
+                return;
             }
-            let stat: fs.Stats;
+            if (current.relative.length > 0 && isExcluded(current.relative, excludePatterns)) {
+                return;
+            }
+            if (truncated || signal?.aborted) {
+                return;
+            }
+
+            let entries: fs.Dirent[];
             try {
-                stat = await fs.promises.stat(entryPath);
+                entries = await fs.promises.readdir(current.dir, { withFileTypes: true });
             } catch (error) {
                 errors.push({
-                    path: entryPath,
+                    path: current.dir,
                     message: error instanceof Error ? error.message : String(error),
                 });
-                continue;
-            }
-            if (!isVideoFile(entry.name)) {
-                const extension = path.extname(entry.name).toLowerCase();
-                if (NON_VIDEO_EXTENSIONS.has(extension) || stat.size < UNKNOWN_SNIFF_MIN_SIZE) {
-                    continue;
-                }
-                if (!(await sniffVideoFile(entryPath))) {
-                    continue;
-                }
-            }
-            if (files.length >= maxFiles) {
-                truncated = true;
-                queue.length = 0;
-                break;
+                return;
             }
 
-            files.push({
-                path: entryPath,
-                size: stat.size,
-                mtime: Math.floor(stat.mtimeMs),
-                isSample: SAMPLE_PATTERN.test(entry.name),
-            });
-            if (options.onProgress && files.length % 200 === 0) {
-                options.onProgress(files.length);
+            for (const entry of entries) {
+                if (truncated || signal?.aborted) {
+                    return;
+                }
+                const entryPath = path.join(current.dir, entry.name);
+                const relativePath = current.relative.length > 0 ? `${current.relative}/${entry.name}` : entry.name;
+
+                if (entry.isDirectory()) {
+                    if (!shouldSkipDir(entry.name)) {
+                        queue.push({ dir: entryPath, relative: relativePath, depth: current.depth + 1 });
+                    }
+                    continue;
+                }
+                if (!entry.isFile()) {
+                    continue;
+                }
+                let stat: fs.Stats;
+                try {
+                    stat = await fs.promises.stat(entryPath);
+                } catch (error) {
+                    errors.push({
+                        path: entryPath,
+                        message: error instanceof Error ? error.message : String(error),
+                    });
+                    continue;
+                }
+                if (!isVideoFile(entry.name)) {
+                    const extension = path.extname(entry.name).toLowerCase();
+                    if (NON_VIDEO_EXTENSIONS.has(extension) || stat.size < UNKNOWN_SNIFF_MIN_SIZE) {
+                        continue;
+                    }
+                    if (truncated || signal?.aborted) {
+                        return;
+                    }
+                    if (!(await sniffVideoFile(entryPath))) {
+                        continue;
+                    }
+                }
+                if (files.length >= maxFiles) {
+                    truncated = true;
+                    queue.length = 0;
+                    return;
+                }
+
+                files.push({
+                    path: entryPath,
+                    size: stat.size,
+                    mtime: Math.floor(stat.mtimeMs),
+                    isSample: SAMPLE_PATTERN.test(entry.name),
+                });
+                if (options.onProgress && files.length % 200 === 0) {
+                    options.onProgress(files.length);
+                }
             }
-        }
-        if (truncated) {
-            break;
-        }
-    }
+        };
+        pump();
+    });
 
     return { files, errors, truncated };
 }

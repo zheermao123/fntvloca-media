@@ -12,6 +12,11 @@ function createUiMenu(options) {
     const label = document.createElement('span');
     label.className = 'ui-menu-label';
     trigger.appendChild(label);
+    // 12px 垂直居中向下箭头（stroke-width 1.8，颜色 var(--text-dim)）
+    const chevron = document.createElement('span');
+    chevron.className = 'ui-menu-chevron';
+    chevron.innerHTML = '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6.3 8 10.3l4-4" stroke="var(--text-dim)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    trigger.appendChild(chevron);
     const list = document.createElement('div');
     list.className = 'ui-menu-list';
     root.appendChild(trigger);

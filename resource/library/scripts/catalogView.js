@@ -1,9 +1,17 @@
 'use strict';
 
-function posterHtml(path, title) {
-    return path
-        ? `<img class="lazy" src="${ClassicUtils.fileUrl(path)}" loading="lazy" alt="">`
-        : `<div class="no-poster">${ClassicUtils.escapeHtml(title || '')}</div>`;
+const NO_POSTER_ICON = '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="1.8" y="2.5" width="12.4" height="11" rx="2" stroke="currentColor" stroke-width="1.4"/><path d="M4.6 2.5v11M11.4 2.5v11M1.8 5.8h2.8M1.8 10.2h2.8M11.4 5.8h2.8M11.4 10.2h2.8" stroke="currentColor" stroke-width="1.4"/></svg>';
+
+/**
+ * 无海报占位：居中胶片图标；片名是否居中显示由 options.hideName 控制
+ * （「继续观看」卡的片名在左下角 continue-meta，占位卡不再重复显示）。
+ */
+function posterHtml(path, title, options = {}) {
+    if (path) {
+        return `<img class="lazy" src="${ClassicUtils.fileUrl(path)}" loading="lazy" alt="">`;
+    }
+    const nameHtml = options.hideName ? '' : `<span class="no-poster-name">${ClassicUtils.escapeHtml(title || '')}</span>`;
+    return `<div class="no-poster"><span class="no-poster-icon">${NO_POSTER_ICON}</span>${nameHtml}</div>`;
 }
 
 function progressHtml(percent, staticBar = false) {
@@ -45,7 +53,7 @@ function seasonProgress(entry) {
     return entry.progressPct > 0 ? entry.progressPct : ratio;
 }
 
-/* ---------- 继续观看（Apple TV+ 风格 16:9 横滑行，M2） ---------- */
+/* ---------- 继续观看卡片（侧边栏独立视图） ---------- */
 
 function buildContinueRow(entry) {
     const { item, state, showTitle } = entry;
@@ -55,17 +63,21 @@ function buildContinueRow(entry) {
     const isEpisode = item.kind === 'episode';
     const title = isEpisode && showTitle ? showTitle : ClassicUtils.displayTitle(item);
     const sub = isEpisode
-        ? `S${String(item.season ?? 0).padStart(2, '0')}E${String(item.episode ?? 0).padStart(2, '0')} ${item.episodeTitle || item.title}`
+        ? (AppState.privacy
+            ? (item.episodeTitle || item.title || '')
+            : `S${String(item.season ?? 0).padStart(2, '0')}E${String(item.episode ?? 0).padStart(2, '0')} ${item.episodeTitle || item.title}`)
         : (item.year ? String(item.year) : '');
+    const remaining = remainingText(state);
     card.innerHTML = `
         <div class="continue-thumb">
-            ${posterHtml(item.backdropPath || item.posterPath, item.title)}
+            ${posterHtml(item.backdropPath || item.posterPath, item.title, { hideName: true })}
+            <div class="continue-meta">
+                <div class="continue-name">${ClassicUtils.escapeHtml(title)}</div>
+                <div class="continue-sub">${remaining ? `<span class="continue-remaining">${ClassicUtils.escapeHtml(remaining)}</span>` : ''}<span class="continue-sub-text">${ClassicUtils.escapeHtml(sub)}</span></div>
+            </div>
             <button class="continue-play" title="继续播放">▶</button>
-            <div class="continue-remaining">${ClassicUtils.escapeHtml(remainingText(state))}</div>
             <div class="progress-bar"><i style="width:${pctOf(state)}%"></i></div>
-        </div>
-        <div class="continue-name">${ClassicUtils.escapeHtml(title)}</div>
-        <div class="continue-sub">${ClassicUtils.escapeHtml(sub)}</div>`;
+        </div>`;
     card.querySelector('.continue-play').addEventListener('click', (event) => {
         event.stopPropagation();
         playItem(item.id);
@@ -78,28 +90,45 @@ function buildContinueRow(entry) {
     return card;
 }
 
-function updateContinueArrows() {
-    const row = document.getElementById('continueRow');
-    const prev = document.getElementById('continuePrev');
-    const next = document.getElementById('continueNext');
-    if (!row || !prev || !next) return;
-    prev.disabled = row.scrollLeft <= 4;
-    next.disabled = row.scrollLeft + row.clientWidth >= row.scrollWidth - 4;
-}
-
 function loadContinue() {
     ClassicIPC.request('library:continue', { private: AppState.privacy }, 'library:continue-info').then((data) => {
-        const section = document.getElementById('continueSection');
-        const row = document.getElementById('continueRow');
         const entries = data?.entries ?? [];
+        AppState.continueEntries = entries;
         AppState.continueMap = new Map(entries.map(({ item, state }) => [item.id, pctOf(state)]));
-        section.style.display = entries.length ? '' : 'none';
-        row.replaceChildren(...entries.map(buildContinueRow));
         const badge = document.getElementById('countContinue');
         if (badge) badge.textContent = entries.length ? String(entries.length) : '';
-        row.onscroll = updateContinueArrows;
-        updateContinueArrows();
+        if (typeof updateNavTitles === 'function') updateNavTitles();
+        // 当前视图是「继续观看」时实时重渲染；其余视图仅更新数据
+        if (AppState.nav === 'continue') {
+            renderContinueView();
+        }
     });
+}
+
+/* ---------- 继续观看独立视图（侧边栏入口） ---------- */
+
+function renderContinueView() {
+    const grid = document.getElementById('grid');
+    const list = document.getElementById('listView');
+    const history = document.getElementById('historyView');
+    const continueGrid = document.getElementById('continueGrid');
+    const empty = document.getElementById('emptyHint');
+    const entries = AppState.continueEntries ?? [];
+    grid.style.display = 'none';
+    list.style.display = 'none';
+    history.style.display = 'none';
+    continueGrid.style.display = '';
+    document.getElementById('pageTitle').textContent = '继续观看';
+    document.getElementById('sectionTitle').textContent = '继续观看';
+    document.getElementById('sectionCount').textContent = `${entries.length} 个`;
+    if (!entries.length) {
+        empty.style.display = '';
+        empty.textContent = AppState.privacy ? '隐私库暂无继续观看的内容。' : '暂无继续观看的内容。';
+        continueGrid.replaceChildren();
+        return;
+    }
+    empty.style.display = 'none';
+    continueGrid.replaceChildren(...entries.map(buildContinueRow));
 }
 
 /* ---------- 海报网格 / Inset 列表（M2） ---------- */
@@ -109,24 +138,25 @@ function buildSeasonCard(entry) {
     card.className = 'card';
     card.dataset.showId = entry.show.id;
     card.dataset.season = entry.season;
-    const showLabel = entry.seasonCount > 1 || entry.season !== 1;
-    const badges = [];
-    if (showLabel) badges.push(`<span class="mini-badge">第 ${entry.season} 季</span>`);
-    badges.push(`<span class="mini-badge">全 ${entry.episodeCount} 集</span>`);
-    if (entry.resolution) badges.push(`<span class="mini-badge">${ClassicUtils.escapeHtml(entry.resolution.toUpperCase())}</span>`);
-    if (entry.watchedCount >= entry.episodeCount && entry.episodeCount > 0) {
-        badges.push('<span class="mini-badge watched">✓ 已看完</span>');
-    }
+    // 隐私库：单源即一部剧，第 1 季角标无意义，直接展示文件夹名
+    const showLabel = !AppState.privacy && (entry.seasonCount > 1 || entry.season !== 1);
+    // 右上角最多 1 枚角标：剧集季只显「第 X 季」，其余信息进副标题
+    const badge = showLabel ? `<span class="mini-badge">第 ${entry.season} 季</span>` : '';
+    const subParts = [
+        showLabel ? `第 ${entry.season} 季` : '',
+        `全 ${entry.episodeCount} 集`,
+        seasonStatusText(entry),
+    ];
     card.innerHTML = `
         <div class="poster-wrap">
             ${posterHtml(entry.posterPath, entry.show.title)}
-            ${badges.join('')}
+            ${badge}
             <button class="favorite-star${entry.favorite ? ' on' : ''}" title="收藏">★</button>
             ${progressHtml(seasonProgress(entry))}
             <button class="poster-play" title="继续播放">▶</button>
         </div>
         <div class="card-name">${ClassicUtils.escapeHtml(entry.show.title)}</div>
-        <div class="card-sub">${ClassicUtils.escapeHtml(`${showLabel ? `第 ${entry.season} 季 · ` : ''}${seasonStatusText(entry)}`)}</div>`;
+        <div class="card-sub">${ClassicUtils.escapeHtml(subParts.filter(Boolean).join(' · '))}</div>`;
     card.addEventListener('click', (event) => {
         if (event.target.closest('.favorite-star')) {
             event.stopPropagation();
@@ -143,22 +173,24 @@ function buildMovieCard(item, watched, favorite) {
     const card = document.createElement('div');
     card.className = 'card';
     card.dataset.itemId = item.id;
-    const badges = [];
-    if (item.kind === 'episode') {
-        badges.push(`<span class="mini-badge">S${item.season ?? 0}E${String(item.episode ?? 0).padStart(2, '0')}</span>`);
-    }
-    if (item.resolution) badges.push(`<span class="mini-badge">${ClassicUtils.escapeHtml(item.resolution.toUpperCase())}</span>`);
-    if (watched) badges.push('<span class="mini-badge watched">✓ 已看完</span>');
+    // 右上角最多 1 枚角标：电影只显分辨率（如 1080P / 4K）
+    const badge = item.resolution ? `<span class="mini-badge">${ClassicUtils.escapeHtml(item.resolution.toUpperCase())}</span>` : '';
+    const subParts = [
+        item.year ? String(item.year) : '',
+        item.resolution ? item.resolution.toUpperCase() : '',
+        item.rating ? `★ ${item.rating}` : '',
+        itemStatusText(item, watched),
+    ];
     card.innerHTML = `
         <div class="poster-wrap">
             ${posterHtml(item.posterPath, item.title)}
-            ${badges.join('')}
+            ${badge}
             <button class="favorite-star${favorite ? ' on' : ''}" title="收藏">★</button>
             ${progressHtml(AppState.continueMap.get(item.id) || 0)}
             <button class="poster-play" title="播放">▶</button>
         </div>
         <div class="card-name">${ClassicUtils.escapeHtml(ClassicUtils.displayTitle(item))}</div>
-        <div class="card-sub">${ClassicUtils.escapeHtml([item.year, item.resolution, itemStatusText(item, watched)].filter(Boolean).join(' · '))}</div>`;
+        <div class="card-sub">${ClassicUtils.escapeHtml(subParts.filter(Boolean).join(' · '))}</div>`;
     card.addEventListener('click', (event) => {
         if (event.target.closest('.favorite-star')) {
             event.stopPropagation();
@@ -259,21 +291,35 @@ function loadItems() {
 }
 
 function renderItems() {
+    // 当前视图是「继续观看」独立视图时不渲染目录网格（避免后台 loadItems 覆盖视图）
+    if (AppState.nav === 'continue') {
+        renderContinueView();
+        return;
+    }
     const grid = document.getElementById('grid');
     const list = document.getElementById('listView');
     const history = document.getElementById('historyView');
     const empty = document.getElementById('emptyHint');
-    const title = document.getElementById('sectionTitle');
     const count = document.getElementById('sectionCount');
-    const active = document.querySelector('.nav-item.active span')?.textContent?.trim();
-    title.textContent = active || (AppState.privacy ? '隐私库' : '媒体库');
+    const active = document.querySelector('.nav-item.active .nav-label')?.textContent?.trim();
+    document.getElementById('pageTitle').textContent = active || (AppState.privacy ? '隐私库' : '媒体库');
+    // 区块标题：与「继续观看」同字号；全部媒体视图显示「全部内容」（含电影/剧集/动漫，与计数语义一致）
+    // 键使用导航名（AppState.category 存 nav 名：movies/tv/anime/others/all）
+    const NAV_SECTION = { all: '全部内容', movies: '电影', tv: '剧集', anime: '动漫', others: '其他视频' };
+    const sectionTitle = AppState.favorite === 'fav' ? '已收藏影片' : (NAV_SECTION[AppState.category] || '全部内容');
+    document.getElementById('sectionTitle').textContent = sectionTitle;
     count.textContent = `${AppState.entries.length} 部 / 季`;
     grid.style.display = AppState.view === 'grid' ? '' : 'none';
     list.style.display = AppState.view === 'grid' ? 'none' : '';
     history.style.display = 'none';
-    document.getElementById('continueSection').style.display = AppState.continueMap.size ? '' : 'none';
+    document.getElementById('continueGrid').style.display = 'none';
     if (!AppState.entries.length) {
         empty.style.display = '';
+        empty.textContent = AppState.privacy
+            ? (AppState.favorite === 'fav'
+                ? '隐私库暂无收藏内容。'
+                : '隐私库为空。可在隐私模式下通过「媒体源」添加隐私源并扫描。')
+            : '媒体库为空，请先在「源管理」中添加本地文件夹或 WebDAV 并扫描。';
         grid.replaceChildren();
         list.replaceChildren();
         return;
@@ -339,6 +385,29 @@ function countTotal(extra) {
 function updateCounts() {
     if (AppState.countsTimer) clearTimeout(AppState.countsTimer);
     AppState.countsTimer = setTimeout(() => {
+        // 隐私模式：分类查询无效（公开分类徽标已由 CSS 隐藏），只更新 全部 / 收藏
+        if (AppState.privacy) {
+            Promise.all([
+                countTotal({}),
+                countTotal({ favorite: true }),
+            ]).then(([all, favorites]) => {
+                // 隐私态显式刷新全部徽标：公开分类清空（CSS 已隐藏），杜绝公开态数字残留
+                const map = {
+                    countAll: all,
+                    countFavorites: favorites,
+                    countMovies: 0,
+                    countTv: 0,
+                    countAnime: 0,
+                    countOthers: 0,
+                };
+                for (const [id, value] of Object.entries(map)) {
+                    const badge = document.getElementById(id);
+                    if (badge) badge.textContent = value > 0 ? String(value) : '';
+                }
+                if (typeof updateNavTitles === 'function') updateNavTitles();
+            });
+            return;
+        }
         Promise.all([
             countTotal({}),
             countTotal({ category: 'movie' }),
@@ -352,6 +421,7 @@ function updateCounts() {
                 const badge = document.getElementById(id);
                 if (badge) badge.textContent = value > 0 ? String(value) : '';
             }
+            if (typeof updateNavTitles === 'function') updateNavTitles();
         });
     }, 120);
 }

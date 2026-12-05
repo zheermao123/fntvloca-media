@@ -12,36 +12,49 @@
 </head>
 <body>
 <div id="app">
-    <button id="sidebarToggle" aria-label="折叠侧边栏">☰</button>
-    <aside id="sidebar">
-        <div class="brand">
-            <span class="brand-mark">FN</span>
-            <span class="brand-text">飞牛<span>影视</span></span>
+    <header id="titlebar">
+        <div class="traffic-lights" id="trafficLights">
+            <button id="winClose" class="tl-close" title="关闭" aria-label="关闭"><span>×</span></button>
+            <button id="winMin" class="tl-min" title="最小化" aria-label="最小化"><span>−</span></button>
+            <button id="winMax" class="tl-max" title="最大化 / 还原" aria-label="最大化 / 还原"><span>+</span></button>
         </div>
+        <button id="sidebarToggle" aria-label="折叠侧边栏" title="折叠侧边栏">
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <rect x="1.6" y="2.6" width="12.8" height="10.8" rx="2.4" stroke="currentColor" stroke-width="1.5"/>
+                <path d="M5.6 2.6v10.8" stroke="currentColor" stroke-width="1.5"/>
+            </svg>
+        </button>
+        <div class="titlebar-brand">
+            <span class="brand-mark">FN</span>
+            <span class="titlebar-name">飞牛影视 · 媒体库</span>
+        </div>
+    </header>
+    <aside id="sidebar">
         <div class="ios-seg" role="tablist" aria-label="媒体库 / 隐私库">
             <button data-nav="all" class="active">媒体库</button>
             <button data-privacy="true">隐私库</button>
         </div>
         <div class="nav-section-title">媒体库</div>
         <nav class="nav">
-            <button class="nav-item" data-nav="home"><span>首页</span></button>
-            <button class="nav-item active" data-nav="all"><span>全部媒体</span><em class="badge-count" id="countAll"></em></button>
-            <button class="nav-item" data-nav="movies"><span>电影</span><em class="badge-count" id="countMovies"></em></button>
-            <button class="nav-item" data-nav="tv"><span>剧集</span><em class="badge-count" id="countTv"></em></button>
-            <button class="nav-item" data-nav="anime"><span>动漫</span><em class="badge-count" id="countAnime"></em></button>
-            <button class="nav-item" data-nav="others"><span>其他视频</span><em class="badge-count" id="countOthers"></em></button>
+            <button class="nav-item" data-nav="home"><span class="nav-label">首页</span></button>
+            <button class="nav-item active" data-nav="all"><span class="nav-label">全部媒体</span><em class="badge-count" id="countAll"></em></button>
+            <button class="nav-item" data-nav="movies"><span class="nav-label">电影</span><em class="badge-count" id="countMovies"></em></button>
+            <button class="nav-item" data-nav="tv"><span class="nav-label">剧集</span><em class="badge-count" id="countTv"></em></button>
+            <button class="nav-item" data-nav="anime"><span class="nav-label">动漫</span><em class="badge-count" id="countAnime"></em></button>
+            <button class="nav-item" data-nav="others"><span class="nav-label">其他视频</span><em class="badge-count" id="countOthers"></em></button>
         </nav>
         <div class="nav-section-title">个人视图</div>
         <nav class="nav">
-            <button class="nav-item" data-nav="continue"><span>继续观看</span><em class="badge-count" id="countContinue"></em></button>
-            <button class="nav-item" data-nav="favorites"><span>收藏</span><em class="badge-count" id="countFavorites"></em></button>
-            <button class="nav-item" data-nav="history"><span>观看历史</span></button>
+            <button class="nav-item" data-nav="continue"><span class="nav-label">继续观看</span><em class="badge-count" id="countContinue"></em></button>
+            <button class="nav-item" data-nav="favorites"><span class="nav-label">收藏</span><em class="badge-count" id="countFavorites"></em></button>
+            <button class="nav-item" data-nav="history"><span class="nav-label">观看历史</span></button>
         </nav>
         <div class="nav-spacer"></div>
         <div class="nav-section-title">系统</div>
         <nav class="nav">
-            <button class="nav-item" data-nav="sources"><span>媒体源</span></button>
-            <button class="nav-item" data-nav="settings"><span>设置</span></button>
+            <button class="nav-item" data-nav="change-password"><span class="nav-label">修改密码</span></button>
+            <button class="nav-item" data-nav="sources"><span class="nav-label">媒体源</span></button>
+            <button class="nav-item" data-nav="settings"><span class="nav-label">设置</span></button>
         </nav>
         <div id="sidebarActivity">
             <div class="activity-head"><span>活动</span><button id="activityCancel" class="danger" style="display:none">取消</button></div>
@@ -54,44 +67,24 @@
     </aside>
     <main id="main">
         <header id="toolbar">
-            <div class="page-title">媒体库</div>
             <div class="search-shell">
                 <span aria-hidden="true">🔍</span>
                 <input id="search" placeholder="搜索电影、剧集或动漫…" autocomplete="off">
                 <button id="searchClear" title="清空搜索" style="display:none">✕</button>
                 <span class="search-kbd">Ctrl K</span>
             </div>
-            <div class="filters" id="filterGroup"></div>
-            <div class="toolbar-actions">
-                <button id="scanBtn">扫描</button>
-                <button id="scrapeBtn">刮削</button>
-                <button id="sourcesBtn">源管理</button>
-                <button id="settingsBtn">设置</button>
-                <div class="window-controls" id="windowControls">
-                    <button id="winMin" title="最小化">─</button>
-                    <button id="winMax" title="最大化 / 还原">▢</button>
-                    <button id="winClose" title="关闭" class="danger">✕</button>
-                </div>
-            </div>
+            <div class="toolbar-group" id="toolbarGroup"></div>
         </header>
         <div id="content">
-            <section id="continueSection" class="content-section" style="display:none">
-                <div class="section-head">
-                    <div class="section-title">继续观看</div>
-                    <div class="row-arrows">
-                        <button id="continuePrev" title="向左滚动">‹</button>
-                        <button id="continueNext" title="向右滚动">›</button>
-                    </div>
-                </div>
-                <div id="continueRow"></div>
-            </section>
+            <h1 id="pageTitle">媒体库</h1>
             <div class="content-section">
                 <div class="section-head">
-                    <div class="section-title" id="sectionTitle">媒体库</div>
+                    <div class="section-title" id="sectionTitle">全部内容</div>
                     <div class="section-count" id="sectionCount">0 部 / 季</div>
                 </div>
                 <div id="skeleton" style="display:none"></div>
                 <div id="grid"></div>
+                <div id="continueGrid" class="continue-grid" style="display:none"></div>
                 <div id="listView" style="display:none"></div>
                 <div id="historyView" style="display:none"></div>
                 <div class="detail-overview" id="emptyHint" style="display:none">
