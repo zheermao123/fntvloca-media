@@ -59,7 +59,9 @@ function getProxyExecPath(): string {
         const contentsPath = path.dirname(path.dirname(appPath)); // 从app.asar向上两级到Contents
         return path.join(contentsPath, 'third_party', 'proxy', 'proxy');
     } else if (process.platform === 'win32') {
-        return ".\\third_party\\proxy\\proxy.exe";
+        // 打包版：以可执行文件所在目录为基准取绝对路径，
+        // 避免工作目录差异（快捷方式/计划任务/服务化启动）导致相对路径失效
+        return path.join(path.dirname(app.getPath('exe')), 'third_party', 'proxy', 'proxy.exe');
     } else {
         // Linux: 构建时只复制了proxy目录内容到third_party/proxy
         const appPath = app.getAppPath();
