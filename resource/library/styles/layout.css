@@ -189,7 +189,9 @@ body.platform-mac #titlebar { padding-left: 78px; }
     display: none;
 }
 
-#app.sidebar-collapsed .nav-item { justify-content: center; }
+#app.sidebar-collapsed .nav-item { justify-content: center; padding-inline: 0; }
+/* 折叠态隐藏计数徽标（.badge-count 即 nav-count 元素），悬停由 title 提示名称与数量 */
+#app.sidebar-collapsed .nav-item .badge-count { display: none; }
 #app.sidebar-collapsed .ios-seg { pointer-events: none; opacity: .25; }
 
 /* ---------- 精简单行工具栏 ---------- */
@@ -369,8 +371,8 @@ body.theme-light #toolbar .toolbar-seg button.active { background: #ffffff; }
 
 @media (max-width: 1120px) {
     #app { grid-template-columns: var(--sidebar-collapsed) minmax(0,1fr); }
-    #app .nav-item .nav-label, #app .ios-seg button, #app .nav-section-title, #app .sidebar-version { display: none; }
-    #app .nav-item { justify-content: center; }
+    #app .nav-item .nav-label, #app .nav-item .badge-count, #app .ios-seg button, #app .nav-section-title, #app .sidebar-version { display: none; }
+    #app .nav-item { justify-content: center; padding-inline: 0; }
     #app .ios-seg { pointer-events: none; opacity: .25; }
     .search-kbd { display: none; }
 }

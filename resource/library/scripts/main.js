@@ -24,6 +24,29 @@ function injectNavIcons() {
     });
 }
 
+/* 侧边栏导航按钮悬停提示：折叠态下仍可见「分类名 (数量)」 */
+const NAV_COUNT_BADGES = {
+    all: 'countAll',
+    movies: 'countMovies',
+    tv: 'countTv',
+    anime: 'countAnime',
+    others: 'countOthers',
+    continue: 'countContinue',
+    favorites: 'countFavorites',
+};
+
+function updateNavTitles() {
+    document.querySelectorAll('.nav-item').forEach((item) => {
+        const label = item.querySelector('.nav-label')?.textContent?.trim();
+        if (!label) return;
+        const badge = NAV_COUNT_BADGES[item.dataset.nav]
+            ? document.getElementById(NAV_COUNT_BADGES[item.dataset.nav])
+            : null;
+        const countText = badge?.textContent?.trim();
+        item.title = countText ? `${label} (${countText})` : label;
+    });
+}
+
 function applyPrefs() {
     document.body.classList.toggle('theme-light', ClassicPrefs.prefs.theme === 'light');
     const size = ClassicPrefs.POSTER_MIN[ClassicPrefs.prefs.posterSize] || ClassicPrefs.POSTER_MIN.medium;
@@ -423,6 +446,7 @@ function initVersion() {
 document.addEventListener('DOMContentLoaded', () => {
     applyPrefs();
     injectNavIcons();
+    updateNavTitles();
     initEvents();
     initVersion();
     ClassicPrefs.loadBackendPrefs();

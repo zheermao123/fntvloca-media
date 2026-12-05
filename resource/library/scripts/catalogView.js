@@ -101,6 +101,7 @@ function loadContinue() {
         row.replaceChildren(...entries.map(buildContinueRow));
         const badge = document.getElementById('countContinue');
         if (badge) badge.textContent = entries.length ? String(entries.length) : '';
+        if (typeof updateNavTitles === 'function') updateNavTitles();
         row.onscroll = updateContinueArrows;
         updateContinueArrows();
     });
@@ -361,6 +362,7 @@ function updateCounts() {
                 const badge = document.getElementById(id);
                 if (badge) badge.textContent = value > 0 ? String(value) : '';
             }
+            if (typeof updateNavTitles === 'function') updateNavTitles();
         });
     }, 120);
 }
