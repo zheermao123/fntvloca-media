@@ -42,14 +42,18 @@ test('source rows hide sensitive locations in privacy mode and strip url credent
     assert.equal(hidden[0].location, '已隐藏（隐私模式）');
 });
 
-test('scan results format all outcomes', () => {
+test('scan results format added, updated and removed only', () => {
     assert.equal(
         sources.formatScanResult({ added: 2, updated: 3, removed: 1, skipped: 4 }),
-        '扫描完成：新增 2，更新 3，移除 1，跳过 4'
+        '扫描完成：新增 2，更新 3，移除 1'
     );
     assert.equal(
         sources.formatScanResult({ added: 0, updated: 0, removed: 1, skipped: 0, removedSources: ['Old'] }),
-        '扫描完成：新增 0，更新 0，移除 1，跳过 0，已清理失效源：Old'
+        '扫描完成：新增 0，更新 0，移除 1，已清理失效源：Old'
+    );
+    assert.equal(
+        sources.formatScanResult({ added: 0, updated: 0, removed: 0, offlineSources: ['E:\\offline'] }),
+        '扫描完成：新增 0，更新 0，移除 0，离线源：E:\\offline'
     );
     assert.equal(sources.formatScanResult({ error: '已有扫描任务在进行中' }), '扫描失败：已有扫描任务在进行中');
 });

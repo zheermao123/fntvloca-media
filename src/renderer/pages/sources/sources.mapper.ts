@@ -26,6 +26,7 @@ export type ScanDoneDto = {
     removed?: number;
     skipped?: number;
     removedSources?: string[];
+    offlineSources?: string[];
 };
 
 const SOURCE_TYPE_LABELS: Record<string, string> = {
@@ -89,12 +90,14 @@ export function formatScanResult(result: ScanDoneDto): string {
         `新增 ${result.added ?? 0}`,
         `更新 ${result.updated ?? 0}`,
         `移除 ${result.removed ?? 0}`,
-        `跳过 ${result.skipped ?? 0}`,
     ];
     const cleaned = result.removedSources && result.removedSources.length > 0
         ? `，已清理失效源：${result.removedSources.join('、')}`
         : '';
-    return `扫描完成：${parts.join('，')}${cleaned}`;
+    const offline = result.offlineSources && result.offlineSources.length > 0
+        ? `，离线源：${result.offlineSources.join('、')}`
+        : '';
+    return `扫描完成：${parts.join('，')}${cleaned}${offline}`;
 }
 
 export function formatSourceTestResult(result: {

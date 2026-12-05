@@ -1,12 +1,13 @@
 /**
- * UI shell 解析（Phase 1：classic / react 双壳）。
+ * UI shell 解析（classic / react 双壳）。
  *
- * 规则（决策：普通用户缺省 classic；开发环境可用显式环境变量强制 react）：
- * - 打包环境：始终 classic（Phase 1 不改变用户缺省值）。
- * - 开发环境：仅当 FNTV_UI_SHELL=react 时才考虑 react；
- *   - 若提供合法的 loopback Vite 开发地址（FNTV_UI2_DEV_URL）→ 加载开发服务器；
- *   - 否则若 ui2-renderer/index.html 已构建 → 加载本地构建产物；
- *   - 否则回退 classic（React 资源缺失）。
+ * 规则（决策 2026-12-05：iOS 风格 classic UI 重构（计划二 M1–M4）落地后，
+ * classic 恢复为全环境默认页面；React UI 2.0 改为显式 opt-in）：
+ * - 默认（打包与开发）：classic（resource/library，iOS 风格重写版）。
+ * - 仅当 FNTV_UI_SHELL=react 时才考虑 react：
+ *   - 开发环境：提供合法 loopback Vite 开发地址（FNTV_UI2_DEV_URL）→ 加载开发服务器；
+ *     否则若 ui2-renderer/index.html 已构建 → 加载本地构建产物；否则回退 classic。
+ *   - 打包环境：ui2-renderer/index.html 存在 → 加载构建产物；否则回退 classic。
  * 加载失败时的回退由调用方保证"只回退一次"。
  */
 
@@ -53,17 +54,15 @@ export function normalizeLoopbackDevUrl(raw: string | undefined): string | null 
 }
 
 export function resolveUiShell(options: UiShellOptions): UiShellResolution {
+    // 默认：classic（iOS 风格重写版；显式 classic / 未设置 / 未知值一律 classic）。
+    if ((options.envShell ?? '').trim().toLowerCase() !== 'react') {
+        return { shell: 'classic', devServerUrl: null };
+    }
+    // 显式 opt-in：FNTV_UI_SHELL=react
     if (options.isPackaged) {
-        // 打包版默认使用 React UI 2.0；资源缺失或显式 classic 时回退 classic。
-        if ((options.envShell ?? '').trim().toLowerCase() === 'classic') {
-            return { shell: 'classic', devServerUrl: null };
-        }
         return options.reactEntryExists
             ? { shell: 'react', devServerUrl: null }
             : { shell: 'classic', devServerUrl: null };
-    }
-    if ((options.envShell ?? '').trim().toLowerCase() !== 'react') {
-        return { shell: 'classic', devServerUrl: null };
     }
     const devServerUrl = normalizeLoopbackDevUrl(options.envDevServerUrl);
     if (devServerUrl) {

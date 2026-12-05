@@ -239,7 +239,6 @@ export function TasksPage() {
             <header className="library-page__header">
                 <div>
                     <h2 className="library-page__title">库维护</h2>
-                    <p className="library-page__count">扫描与 TMDB 刮削（数据来自既有主进程任务）</p>
                 </div>
             </header>
             {progress ? (
@@ -266,7 +265,7 @@ export function TasksPage() {
                     <div className="task-card">
                         <h3 className="task-card__title">扫描媒体库</h3>
                         <p className="task-card__desc">
-                            重新扫描所有本地媒体源，添加新文件并清理失效条目。扫描不提供实时进度，完成后显示汇总。
+                            重新扫描当前媒体库的全部源，添加新文件并清理失效条目。
                         </p>
                         <div className="task-card__actions">
                             <Button
@@ -311,9 +310,6 @@ export function TasksPage() {
                     ) : null}
                 </div>
             ) : null}
-            {privacy.active ? (
-                <p className="task-note">隐私模式：刮削不可用，仅保留媒体库扫描。</p>
-            ) : null}
             {running ? (
                 <p className="task-note">
                     主进程刮削正在运行；操作记录会保留，但进度百分比离开页面后无法恢复。
@@ -322,7 +318,6 @@ export function TasksPage() {
             <section className="task-history" aria-label="操作记录">
                 <div className="task-history__header">
                     <h3 className="task-history__title">操作记录</h3>
-                    <span className="task-history__hint">本次软件运行期间（关闭软件后清空）</span>
                 </div>
                 {operations.length === 0 ? (
                     <p className="task-history__empty">本次软件启动后暂无操作记录。</p>

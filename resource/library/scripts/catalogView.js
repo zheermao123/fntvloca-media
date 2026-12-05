@@ -1,0 +1,359 @@
+'use strict';
+
+function posterHtml(path, title) {
+    return path
+        ? `<img class="lazy" src="${ClassicUtils.fileUrl(path)}" loading="lazy" alt="">`
+        : `<div class="no-poster">${ClassicUtils.escapeHtml(title || '')}</div>`;
+}
+
+function progressHtml(percent, staticBar = false) {
+    return percent > 0
+        ? `<div class="progress-bar"${staticBar ? ' style="position:static;height:3px;margin:8px 0"' : ''}><i style="width:${percent}%"></i></div>`
+        : '';
+}
+
+function pctOf(state) {
+    if (!state || !state.durationTs) return 0;
+    return Math.min(100, Math.max(1, Math.round((state.positionTs / state.durationTs) * 100)));
+}
+
+function remainingText(state) {
+    if (!state || !state.durationTs || state.watched) return '';
+    const left = Math.max(0, state.durationTs - state.positionTs);
+    return ClassicUtils.fmtDuration(left) ? `剩 ${ClassicUtils.fmtDuration(left)}` : '';
+}
+
+function watchedLabel(count, total) {
+    if (total > 0 && count >= total) return '已看完';
+    if (count > 0) return `已看 ${count}/${total}`;
+    return '未看';
+}
+
+function seasonStatusText(entry) {
+    return entry.progressPct > 0
+        ? `已看 ${entry.watchedCount}/${entry.episodeCount} · 观看中 ${entry.progressPct}%`
+        : watchedLabel(entry.watchedCount, entry.episodeCount);
+}
+
+function itemStatusText(item, watched) {
+    const percent = AppState.continueMap.get(item.id) || 0;
+    return watched ? '已看完' : (percent > 0 ? `已看 ${percent}%` : '未看');
+}
+
+function seasonProgress(entry) {
+    const ratio = entry.episodeCount > 0 ? Math.round((entry.watchedCount / entry.episodeCount) * 100) : 0;
+    return entry.progressPct > 0 ? entry.progressPct : ratio;
+}
+
+/* ---------- 继续观看（Apple TV+ 风格 16:9 横滑行，M2） ---------- */
+
+function buildContinueRow(entry) {
+    const { item, state, showTitle } = entry;
+    const card = document.createElement('div');
+    card.className = 'continue-card';
+    card.dataset.itemId = item.id;
+    const isEpisode = item.kind === 'episode';
+    const title = isEpisode && showTitle ? showTitle : ClassicUtils.displayTitle(item);
+    const sub = isEpisode
+        ? `S${String(item.season ?? 0).padStart(2, '0')}E${String(item.episode ?? 0).padStart(2, '0')} ${item.episodeTitle || item.title}`
+        : (item.year ? String(item.year) : '');
+    card.innerHTML = `
+        <div class="continue-thumb">
+            ${posterHtml(item.backdropPath || item.posterPath, item.title)}
+            <button class="continue-play" title="继续播放">▶</button>
+            <div class="continue-remaining">${ClassicUtils.escapeHtml(remainingText(state))}</div>
+            <div class="progress-bar"><i style="width:${pctOf(state)}%"></i></div>
+        </div>
+        <div class="continue-name">${ClassicUtils.escapeHtml(title)}</div>
+        <div class="continue-sub">${ClassicUtils.escapeHtml(sub)}</div>`;
+    card.querySelector('.continue-play').addEventListener('click', (event) => {
+        event.stopPropagation();
+        playItem(item.id);
+    });
+    card.addEventListener('click', () => {
+        if (isEpisode && item.showId) openSeasonDetail(item.showId, item.season ?? 1);
+        else openDetail(item.id);
+    });
+    card.addEventListener('contextmenu', (event) => openItemContextMenu(event, item));
+    return card;
+}
+
+function updateContinueArrows() {
+    const row = document.getElementById('continueRow');
+    const prev = document.getElementById('continuePrev');
+    const next = document.getElementById('continueNext');
+    if (!row || !prev || !next) return;
+    prev.disabled = row.scrollLeft <= 4;
+    next.disabled = row.scrollLeft + row.clientWidth >= row.scrollWidth - 4;
+}
+
+function loadContinue() {
+    ClassicIPC.request('library:continue', { private: AppState.privacy }, 'library:continue-info').then((data) => {
+        const section = document.getElementById('continueSection');
+        const row = document.getElementById('continueRow');
+        const entries = data?.entries ?? [];
+        AppState.continueMap = new Map(entries.map(({ item, state }) => [item.id, pctOf(state)]));
+        section.style.display = entries.length ? '' : 'none';
+        row.replaceChildren(...entries.map(buildContinueRow));
+        const badge = document.getElementById('countContinue');
+        if (badge) badge.textContent = entries.length ? String(entries.length) : '';
+        row.onscroll = updateContinueArrows;
+        updateContinueArrows();
+    });
+}
+
+/* ---------- 海报网格 / Inset 列表（M2） ---------- */
+
+function buildSeasonCard(entry) {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.dataset.showId = entry.show.id;
+    card.dataset.season = entry.season;
+    const showLabel = entry.seasonCount > 1 || entry.season !== 1;
+    const badges = [];
+    if (showLabel) badges.push(`<span class="mini-badge">第 ${entry.season} 季</span>`);
+    badges.push(`<span class="mini-badge">全 ${entry.episodeCount} 集</span>`);
+    if (entry.resolution) badges.push(`<span class="mini-badge">${ClassicUtils.escapeHtml(entry.resolution.toUpperCase())}</span>`);
+    if (entry.watchedCount >= entry.episodeCount && entry.episodeCount > 0) {
+        badges.push('<span class="mini-badge watched">✓ 已看完</span>');
+    }
+    card.innerHTML = `
+        <div class="poster-wrap">
+            ${posterHtml(entry.posterPath, entry.show.title)}
+            ${badges.join('')}
+            <button class="favorite-star${entry.favorite ? ' on' : ''}" title="收藏">★</button>
+            ${progressHtml(seasonProgress(entry))}
+            <button class="poster-play" title="继续播放">▶</button>
+        </div>
+        <div class="card-name">${ClassicUtils.escapeHtml(entry.show.title)}</div>
+        <div class="card-sub">${ClassicUtils.escapeHtml(`${showLabel ? `第 ${entry.season} 季 · ` : ''}${seasonStatusText(entry)}`)}</div>`;
+    card.addEventListener('click', (event) => {
+        if (event.target.closest('.favorite-star')) {
+            event.stopPropagation();
+            toggleFavorite('season', entry.show.id, !entry.favorite, entry.season);
+            return;
+        }
+        openSeasonDetail(entry.show.id, entry.season);
+    });
+    card.addEventListener('contextmenu', (event) => openSeasonContextMenu(event, entry));
+    return card;
+}
+
+function buildMovieCard(item, watched, favorite) {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.dataset.itemId = item.id;
+    const badges = [];
+    if (item.kind === 'episode') {
+        badges.push(`<span class="mini-badge">S${item.season ?? 0}E${String(item.episode ?? 0).padStart(2, '0')}</span>`);
+    }
+    if (item.resolution) badges.push(`<span class="mini-badge">${ClassicUtils.escapeHtml(item.resolution.toUpperCase())}</span>`);
+    if (watched) badges.push('<span class="mini-badge watched">✓ 已看完</span>');
+    card.innerHTML = `
+        <div class="poster-wrap">
+            ${posterHtml(item.posterPath, item.title)}
+            ${badges.join('')}
+            <button class="favorite-star${favorite ? ' on' : ''}" title="收藏">★</button>
+            ${progressHtml(AppState.continueMap.get(item.id) || 0)}
+            <button class="poster-play" title="播放">▶</button>
+        </div>
+        <div class="card-name">${ClassicUtils.escapeHtml(ClassicUtils.displayTitle(item))}</div>
+        <div class="card-sub">${ClassicUtils.escapeHtml([item.year, item.resolution, itemStatusText(item, watched)].filter(Boolean).join(' · '))}</div>`;
+    card.addEventListener('click', (event) => {
+        if (event.target.closest('.favorite-star')) {
+            event.stopPropagation();
+            toggleFavorite('movie', item.id, !favorite, null);
+            return;
+        }
+        openDetail(item.id);
+    });
+    card.addEventListener('contextmenu', (event) => openItemContextMenu(event, item));
+    return card;
+}
+
+function buildSeasonListRow(entry) {
+    const row = document.createElement('div');
+    row.className = 'list-card';
+    row.dataset.showId = entry.show.id;
+    row.dataset.season = entry.season;
+    const showLabel = entry.seasonCount > 1 || entry.season !== 1;
+    row.innerHTML = `
+        <button class="list-star${entry.favorite ? ' on' : ''}">★</button>
+        <img class="list-thumb" src="${entry.posterPath ? ClassicUtils.fileUrl(entry.posterPath) : ''}" alt="">
+        <div class="list-title">${ClassicUtils.escapeHtml(entry.show.title)}${showLabel ? ` 第 ${entry.season} 季` : ''}</div>
+        <div class="list-meta">剧集 · ${ClassicUtils.escapeHtml(entry.show.year ?? '')}</div>
+        <div class="list-meta">${ClassicUtils.escapeHtml(seasonStatusText(entry))}</div>`;
+    row.querySelector('.list-star').addEventListener('click', (event) => {
+        event.stopPropagation();
+        toggleFavorite('season', entry.show.id, !entry.favorite, entry.season);
+    });
+    row.addEventListener('click', () => openSeasonDetail(entry.show.id, entry.season));
+    row.addEventListener('contextmenu', (event) => openSeasonContextMenu(event, entry));
+    return row;
+}
+
+function buildMovieListRow(item, watched, favorite) {
+    const row = document.createElement('div');
+    row.className = 'list-card';
+    row.dataset.itemId = item.id;
+    row.innerHTML = `
+        <button class="list-star${favorite ? ' on' : ''}">★</button>
+        <img class="list-thumb" src="${item.posterPath ? ClassicUtils.fileUrl(item.posterPath) : ''}" alt="">
+        <div class="list-title">${ClassicUtils.escapeHtml(ClassicUtils.displayTitle(item))}</div>
+        <div class="list-meta">${ClassicUtils.escapeHtml(item.kind === 'movie' ? '电影' : `S${item.season ?? 0}E${item.episode ?? 0}`)} · ${ClassicUtils.escapeHtml(item.year ?? '')}</div>
+        <div class="list-meta">${ClassicUtils.escapeHtml(itemStatusText(item, watched))}</div>`;
+    row.querySelector('.list-star').addEventListener('click', (event) => {
+        event.stopPropagation();
+        toggleFavorite('movie', item.id, !favorite, null);
+    });
+    row.addEventListener('click', () => openDetail(item.id));
+    row.addEventListener('contextmenu', (event) => openItemContextMenu(event, item));
+    return row;
+}
+
+/* ---------- 数据加载（请求序号防竞态 + 骨架屏，M2） ---------- */
+
+const NAV_CATEGORY = { movies: 'movie', tv: 'tv', anime: 'anime', others: 'other' };
+
+function showSkeleton() {
+    const skeleton = document.getElementById('skeleton');
+    skeleton.replaceChildren(
+        ...Array.from({ length: 12 }, () => {
+            const cell = document.createElement('div');
+            const card = document.createElement('div');
+            card.className = 'skeleton-card';
+            const line = document.createElement('div');
+            line.className = 'skeleton-line';
+            cell.append(card, line);
+            return cell;
+        })
+    );
+    skeleton.style.display = '';
+}
+
+function hideSkeleton() {
+    document.getElementById('skeleton').style.display = 'none';
+}
+
+function loadItems() {
+    const seq = ++AppState.requestSeq;
+    showSkeleton();
+    const payload = {
+        requestId: `c${seq}`,
+        query: AppState.query,
+        watched: AppState.watched === 'all' ? undefined : AppState.watched === 'watched',
+        favorite: AppState.favorite === 'all' ? undefined : AppState.favorite === 'fav',
+        sort: AppState.sort,
+        limit: 1200,
+        private: AppState.privacy,
+    };
+    const category = NAV_CATEGORY[AppState.category];
+    if (!AppState.privacy && category) payload.category = category;
+    ClassicIPC.requestQueued('library:catalog', payload, 'library:catalog-info').then((data) => {
+        if (seq !== AppState.requestSeq) return;
+        hideSkeleton();
+        AppState.entries = data?.entries ?? [];
+        renderItems();
+        updateCounts();
+    });
+}
+
+function renderItems() {
+    const grid = document.getElementById('grid');
+    const list = document.getElementById('listView');
+    const history = document.getElementById('historyView');
+    const empty = document.getElementById('emptyHint');
+    const title = document.getElementById('sectionTitle');
+    const count = document.getElementById('sectionCount');
+    const active = document.querySelector('.nav-item.active span')?.textContent?.trim();
+    title.textContent = active || (AppState.privacy ? '隐私库' : '媒体库');
+    count.textContent = `${AppState.entries.length} 部 / 季`;
+    grid.style.display = AppState.view === 'grid' ? '' : 'none';
+    list.style.display = AppState.view === 'grid' ? 'none' : '';
+    history.style.display = 'none';
+    document.getElementById('continueSection').style.display = AppState.continueMap.size ? '' : 'none';
+    if (!AppState.entries.length) {
+        empty.style.display = '';
+        grid.replaceChildren();
+        list.replaceChildren();
+        return;
+    }
+    empty.style.display = 'none';
+    if (AppState.view === 'grid') {
+        grid.replaceChildren(...AppState.entries.map((entry) => entry.type === 'season' ? buildSeasonCard(entry) : buildMovieCard(entry.item, entry.watched, entry.favorite)));
+    } else {
+        list.replaceChildren(...AppState.entries.map((entry) => entry.type === 'season' ? buildSeasonListRow(entry) : buildMovieListRow(entry.item, entry.watched, entry.favorite)));
+    }
+}
+
+/* ---------- 收藏：局部更新卡片，避免整页重绘（M2） ---------- */
+
+function applyFavoriteInPlace(type, id, season, favorite) {
+    const starOn = favorite;
+    const update = (root) => {
+        root.querySelectorAll('.favorite-star, .list-star').forEach((star) => {
+            if (type === 'movie' && star.closest('[data-item-id]')?.dataset.itemId === id) {
+                star.classList.toggle('on', starOn);
+            }
+            if (type === 'season' && star.closest('[data-show-id]')?.dataset.showId === id) {
+                const cardSeason = Number(star.closest('[data-show-id]')?.dataset.season);
+                if (!season || cardSeason === season) star.classList.toggle('on', starOn);
+            }
+        });
+    };
+    update(document.getElementById('grid'));
+    update(document.getElementById('listView'));
+}
+
+function toggleFavorite(type, id, favorite, season, onDone) {
+    const payload = { type, id, favorite };
+    if (season != null) payload.season = season;
+    ClassicIPC.request('library:set-favorite', payload, 'library:favorite-set').then((res) => {
+        if (res?.success) {
+            toast(favorite ? '已收藏' : '已取消收藏');
+            onDone?.();
+            const filteringFavorites = AppState.favorite === 'fav' || AppState.favorite === 'unfav';
+            if (filteringFavorites) {
+                loadItems();
+            } else {
+                applyFavoriteInPlace(type, id, season, favorite);
+                updateCounts();
+            }
+        } else {
+            toast(res?.error || '操作失败', true);
+        }
+    });
+}
+
+/* ---------- 侧边栏实时计数（M1） ---------- */
+
+function countTotal(extra) {
+    return ClassicIPC.requestQueued('library:catalog', {
+        requestId: `count-${Math.random().toString(36).slice(2)}`,
+        limit: 1,
+        private: AppState.privacy,
+        ...extra,
+    }, 'library:catalog-info').then((data) => Number(data?.total ?? 0)).catch(() => 0);
+}
+
+function updateCounts() {
+    if (AppState.countsTimer) clearTimeout(AppState.countsTimer);
+    AppState.countsTimer = setTimeout(() => {
+        Promise.all([
+            countTotal({}),
+            countTotal({ category: 'movie' }),
+            countTotal({ category: 'tv' }),
+            countTotal({ category: 'anime' }),
+            countTotal({ category: 'other' }),
+            countTotal({ favorite: true }),
+        ]).then(([all, movies, tv, anime, others, favorites]) => {
+            const map = { countAll: all, countMovies: movies, countTv: tv, countAnime: anime, countOthers: others, countFavorites: favorites };
+            for (const [id, value] of Object.entries(map)) {
+                const badge = document.getElementById(id);
+                if (badge) badge.textContent = value > 0 ? String(value) : '';
+            }
+        });
+    }, 120);
+}
+
+window.ClassicCatalog = { loadContinue, loadItems, renderItems, toggleFavorite, posterHtml, progressHtml, pctOf, updateCounts, applyFavoriteInPlace };

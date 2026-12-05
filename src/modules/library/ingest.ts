@@ -154,6 +154,13 @@ export async function ingestScanResult(
             continue;
         }
 
+        const previous = store.getItemByPath(sourceId, file.path);
+        if (previous && previous.fileSize === file.size && previous.mtime === file.mtime) {
+            // 文件事实未变化：跳过 NFO/海报读取与 upsert，避免无意义 I/O。
+            keptIds.add(previous.id);
+            continue;
+        }
+
         // 隐私源：严格按文件夹聚合（第一层文件夹 = 一部"剧集"，标题=文件夹名，集号按文件名自然序）；
         // 源根散文件归入"以源名命名"的剧集（一个隐私源 = 一部剧）。
         // 不做命名解析、不做花絮过滤、不读 NFO/不联网刮削；仅使用本地同名封面图。
@@ -167,7 +174,6 @@ export async function ingestScanResult(
                 privateShowId = store.upsertShow({ sourceId, groupKey, title: groupName, year: null }).show.id;
                 showIdsByGroupKey.set(groupKey, privateShowId);
             }
-            const previous = store.getItemByPath(sourceId, file.path);
             const { item, created } = store.upsertItem({
                 sourceId,
                 kind: 'episode',
@@ -243,7 +249,6 @@ export async function ingestScanResult(
             year = enrich.year;
         }
 
-        const previous = store.getItemByPath(sourceId, file.path);
         const { item, created } = store.upsertItem({
             sourceId,
             kind: episode !== null ? 'episode' : 'movie',

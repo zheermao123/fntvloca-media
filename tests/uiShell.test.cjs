@@ -8,7 +8,20 @@ const {
     UI2_DEV_PORT,
 } = require('../dest/main/common/uiShell.js');
 
-test('resolveUiShell: packaged builds default to react when entry exists', () => {
+test('resolveUiShell: packaged defaults to classic after iOS rewrite; react only via opt-in', () => {
+    assert.deepEqual(
+        resolveUiShell({ isPackaged: true, envShell: undefined, envDevServerUrl: undefined, reactEntryExists: true }),
+        { shell: 'classic', devServerUrl: null }
+    );
+    assert.deepEqual(
+        resolveUiShell({ isPackaged: true, envShell: undefined, envDevServerUrl: undefined, reactEntryExists: false }),
+        { shell: 'classic', devServerUrl: null }
+    );
+    assert.deepEqual(
+        resolveUiShell({ isPackaged: true, envShell: 'classic', envDevServerUrl: undefined, reactEntryExists: true }),
+        { shell: 'classic', devServerUrl: null }
+    );
+    // 显式 opt-in react：打包版忽略开发地址，只认构建产物
     assert.deepEqual(
         resolveUiShell({
             isPackaged: true,
@@ -19,11 +32,7 @@ test('resolveUiShell: packaged builds default to react when entry exists', () =>
         { shell: 'react', devServerUrl: null }
     );
     assert.deepEqual(
-        resolveUiShell({ isPackaged: true, envShell: undefined, envDevServerUrl: undefined, reactEntryExists: false }),
-        { shell: 'classic', devServerUrl: null }
-    );
-    assert.deepEqual(
-        resolveUiShell({ isPackaged: true, envShell: 'classic', envDevServerUrl: undefined, reactEntryExists: true }),
+        resolveUiShell({ isPackaged: true, envShell: 'react', envDevServerUrl: undefined, reactEntryExists: false }),
         { shell: 'classic', devServerUrl: null }
     );
 });

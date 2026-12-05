@@ -141,7 +141,6 @@ export function SettingsPage() {
                 <SettingsIcon size={24} />
                 <div>
                     <h2 className="settings-page__title">设置</h2>
-                    <p className="settings-page__subtitle">外观、刮削、隐私、播放与网络选项。</p>
                 </div>
             </div>
 
@@ -149,7 +148,6 @@ export function SettingsPage() {
 
             <section className="settings-card">
                 <h3 className="settings-card__title">外观</h3>
-                <p className="settings-card__hint">主题选择会立即生效，并在下次启动时保留。</p>
                 <div className="settings-segmented" role="group" aria-label="主题模式">
                     {(['light', 'dark', 'system'] as const).map((mode) => (
                         <button

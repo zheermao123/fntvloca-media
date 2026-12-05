@@ -1,4 +1,4 @@
-import { dialog, IpcMainEvent } from 'electron';
+import { dialog, shell, IpcMainEvent } from 'electron';
 import * as fs from 'fs';
 import { registerHandler } from '../core/ipcHandler';
 import { createSingleFlight } from './scanGuard';
@@ -11,6 +11,7 @@ import { scanWebdavFolder } from '../../../modules/library/webdav';
 import { encryptSecret, decryptSecret } from '../../../modules/library/credentials';
 import { ingestScanResult } from '../../../modules/library/ingest';
 import type { IngestSummary } from '../../../modules/library/ingest';
+import { selectScanTargets } from '../../../modules/library/scanScope';
 import { LibraryScraper } from '../../../modules/library/scraper';
 import { buildCatalogPage } from '../../../modules/library/catalog';
 import { pickMovieVersions } from '../../../modules/library/movieVersions';
@@ -85,7 +86,10 @@ function isExistingDirectory(rootPath: string): boolean {
     }
 }
 
-type ScanOutcome = IngestSummary & { removedSource?: { name: string; rootPath: string } };
+type ScanOutcome = IngestSummary & {
+    removedSource?: { name: string; rootPath: string };
+    offlineSource?: { name: string; rootPath: string };
+};
 
 async function scanSource(sourceId: string): Promise<ScanOutcome> {
     const store = getLibraryStore();
@@ -96,9 +100,14 @@ async function scanSource(sourceId: string): Promise<ScanOutcome> {
     if (source.type === 'local') {
         const rootPath = source.config.rootPath ?? '';
         if (rootPath.length === 0 || !isExistingDirectory(rootPath)) {
-            store.removeSource(sourceId);
-            log.i(`[library] 已自动移除失效源（文件夹不存在）: ${source.name} (${rootPath})`);
-            return { added: 0, updated: 0, removed: 0, skipped: 0, removedSource: { name: source.name, rootPath } };
+            log.warn(`[library] 源目录不可用，跳过扫描并保留已有数据: ${source.name} (${rootPath})`);
+            return {
+                added: 0,
+                updated: 0,
+                removed: 0,
+                skipped: 0,
+                offlineSource: { name: source.name, rootPath },
+            };
         }
     }
     if (source.type === 'webdav') {
@@ -146,11 +155,20 @@ async function runScan(event: IpcMainEvent, sourceId?: string): Promise<void> {
     const outcome = await scanSingleFlight.run(async () => {
         try {
             const store = getLibraryStore();
-            const targets = sourceId
-                ? [sourceId]
-                : store.listSources().filter((s) => s.type === 'local').map((s) => s.id);
+            const scope = selectScanTargets({
+                sources: store.listSources(),
+                sourceId,
+                privacyUnlocked: isPrivacyUnlocked(),
+            });
+            if ('error' in scope) {
+                reply(event, 'library:scan-done', { error: scope.error });
+                return;
+            }
+            log.i(`[library] scan scope=${scope.scope} targets=${scope.sourceIds.length}`);
+            const targets = scope.sourceIds;
             const totals = { added: 0, updated: 0, removed: 0, skipped: 0 };
             const removedSourceNames: string[] = [];
+            const offlineSourceNames: string[] = [];
             for (const id of targets) {
                 try {
                     const summary = await scanSource(id);
@@ -161,11 +179,18 @@ async function runScan(event: IpcMainEvent, sourceId?: string): Promise<void> {
                     if (summary.removedSource && removedSourceNames.length < 5) {
                         removedSourceNames.push(summary.removedSource.name);
                     }
+                    if (summary.offlineSource && offlineSourceNames.length < 5) {
+                        offlineSourceNames.push(summary.offlineSource.name);
+                    }
                 } catch (error) {
                     log.error('[library] 扫描源失败:', id, error);
                 }
             }
-            reply(event, 'library:scan-done', { ...totals, removedSources: removedSourceNames.length ? removedSourceNames : undefined });
+            reply(event, 'library:scan-done', {
+                ...totals,
+                removedSources: removedSourceNames.length ? removedSourceNames : undefined,
+                offlineSources: offlineSourceNames.length ? offlineSourceNames : undefined,
+            });
         } catch (error) {
             log.error('[library] 扫描失败:', error);
             reply(event, 'library:scan-done', { error: error instanceof Error ? error.message : String(error) });
@@ -323,6 +348,44 @@ function init(): void {
         } catch (error) {
             log.error('[library] 更新源类型失败:', error);
             reply(event, 'library:source-updated', { success: false, error: error instanceof Error ? error.message : String(error) });
+        }
+    });
+
+    registerHandler('library:ui-prefs-get', (event: IpcMainEvent) => {
+        try {
+            reply(event, 'library:ui-prefs-info', { preferences: fnConfig.getUiPreferences() });
+        } catch (error) {
+            reply(event, 'library:ui-prefs-info', { error: error instanceof Error ? error.message : String(error) });
+        }
+    });
+
+    registerHandler('library:ui-prefs-set', (event: IpcMainEvent, payload?: Record<string, unknown>) => {
+        try {
+            const preferences = fnConfig.setUiPreferences({
+                theme: typeof payload?.theme === 'string' ? payload.theme : undefined,
+                posterSize: typeof payload?.posterSize === 'string' ? payload.posterSize : undefined,
+                sidebarCollapsed: typeof payload?.sidebarCollapsed === 'boolean' ? payload.sidebarCollapsed : undefined,
+            });
+            reply(event, 'library:ui-prefs-info', { preferences });
+        } catch (error) {
+            reply(event, 'library:ui-prefs-info', { error: error instanceof Error ? error.message : String(error) });
+        }
+    });
+
+    registerHandler('library:open-in-folder', (event: IpcMainEvent, payload?: { itemId?: string }) => {
+        try {
+            const item = payload?.itemId ? store.getItem(payload.itemId) : null;
+            if (!item) {
+                throw new Error('媒体条目不存在');
+            }
+            const source = store.getSource(item.sourceId);
+            if (source && isPrivateSource(source) && !isPrivacyUnlocked()) {
+                throw new Error('需要解锁隐私模式');
+            }
+            shell.showItemInFolder(item.filePath);
+            reply(event, 'library:open-folder-done', { success: true });
+        } catch (error) {
+            reply(event, 'library:open-folder-done', { success: false, error: error instanceof Error ? error.message : String(error) });
         }
     });
 

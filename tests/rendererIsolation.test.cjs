@@ -53,6 +53,15 @@ test('preload allowlist registers real channel pairs including the three known g
     }
 });
 
+test('preload once listener wrapper cleans its wrapped listener', () => {
+    const preload = fs.readFileSync(
+        path.join(__dirname, '..', 'dest', 'preload', 'index.js'),
+        'utf8',
+    );
+    assert.match(preload, /once\(channel,\s*listener\)[\s\S]*?channelListeners\.delete\(listener\)/);
+    assert.match(preload, /ipcRenderer\.off\(channel,\s*wrapped\)/);
+});
+
 test('dev bridge origin helper only accepts the fixed loopback dev origin', () => {
     const { isDevBridgeOrigin, UI2_DEV_BRIDGE_PORT } = require('../dest/preload/core/devOrigin.js');
     assert.equal(isDevBridgeOrigin(`http://127.0.0.1:${UI2_DEV_BRIDGE_PORT}/`, 'react'), true);

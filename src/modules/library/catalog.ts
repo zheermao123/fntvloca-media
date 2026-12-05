@@ -136,6 +136,9 @@ export function buildCatalogPage(store: LibraryStore, query: CatalogQuery = {}):
     }
     const visibility = query.visibility ?? 'public';
     const favoriteKeys = new Set(store.listFavoriteKeys());
+    const seasonByKey = new Map(
+        store.listAllSeasons().map((season) => [`${season.showId}:${season.season}`, season])
+    );
     const matchesVisibility = (sourceId: string | null | undefined): boolean => {
         const isPrivate = typeof sourceId === 'string' && privateSourceIds.has(sourceId);
         return visibility === 'private' ? isPrivate : !isPrivate;
@@ -237,7 +240,7 @@ export function buildCatalogPage(store: LibraryStore, query: CatalogQuery = {}):
                 if (query.watched === false && watchedCount === seasonEpisodes.length) {
                     continue;
                 }
-                const seasonInfo = store.getSeason(show.id, season);
+                const seasonInfo = seasonByKey.get(`${show.id}:${season}`) ?? null;
                 const posterPath =
                     seasonInfo?.posterPath ??
                     show.posterPath ??

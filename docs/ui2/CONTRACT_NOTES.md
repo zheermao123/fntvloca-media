@@ -26,6 +26,17 @@
 - 播放统一入口：React 使用 `play-library-item`；`play-movie` 仅保留给 classic/fnOS 注入按钮。
 - 验证：`tests/preloadUiShell.test.cjs`、`tests/ui2PrivacyParity.test.cjs`、打包版点击播放实测。
 
+## D5：扫描范围契约（v3.5.8）
+
+- `library:scan` 的 payload 结构不变，仍为 `{ sourceId? }`；不新增 scope 参数。
+- 主进程使用 `isPrivacyUnlocked()` 作为唯一权威：
+  - 未指定 `sourceId`：锁定态只扫描公开本地/WebDAV 源，解锁态只扫描隐私本地/WebDAV 源；
+  - 指定 `sourceId`：源不存在报“媒体源不存在”；锁定态扫描隐私源报“需要解锁隐私模式”。
+- 源配置 `autoScan: '0'` 可将慢速 WebDAV 源排除出默认全量扫描，仅保留单源扫描。
+- 本地源根目录不可用（移动硬盘/SMB 离线）时不再自动删除源，回包返回 `offlineSources`，已有条目、观看记录、收藏与 skip 信息全部保留。
+- 渲染端不得通过 payload 伪造扫描范围；classic 与 React 无需改动即可同时生效。
+- 实现与测试：`src/modules/library/scanScope.ts`、`tests/scanScope.test.cjs`、`scripts/ui2-privacy-e2e.cjs`。
+
 ## 相关文档
 
 - 规格：`FN_Media_UI2_v1_3_Spec.md` §0.7 / T28

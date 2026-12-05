@@ -48,6 +48,7 @@ export type LibraryStore = {
     }): void;
     getSeason(showId: string, season: number): SeasonInfo | null;
     listSeasons(showId: string): SeasonInfo[];
+    listAllSeasons(): SeasonInfo[];
 
     upsertItem(input: NewItem): { item: LibraryItem; created: boolean };
     getItem(id: string): LibraryItem | null;

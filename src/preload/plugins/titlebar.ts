@@ -7,8 +7,8 @@ import logger from '../core/logger';
 function injectTitleBar(): void {
     logger.info('Injecting custom title bar...');
     if (document.getElementById('custom-titlebar')) return;
-    // 本地媒体库页面自带标题栏，无需再注入
-    if (document.getElementById('titlebar')) return;
+    // 本地媒体库页面自带标题栏（classic 旧版 #titlebar / iOS 重写版 #toolbar），无需再注入
+    if (document.getElementById('titlebar') || document.getElementById('toolbar')) return;
 
     const isMac = process.platform === 'darwin';
 
