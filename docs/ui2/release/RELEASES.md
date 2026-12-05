@@ -37,6 +37,13 @@ Windows x64 SHA256：`04B49E07232562509807B599CDEE6DEB1E084F445DF900247C93C799EE
 
 ## 测试构建备忘（非正式 Release）
 
+### 3.6.3（Batch N：性能与功能补齐）
+- 日期：2026-12-05 · 分支：`feature/perf-batch-n`（`853933b`+修复 `47e48b0`/`b4c9131`/`74fd5a6`，已合入 `ui2-integration`/`main`）
+- 内容：刮削去重延迟 + 图片并发池（默认 4 路）+ AbortSignal；扫描目录级并发池（默认 6）+ 取消；`runInTransaction`（SQLite `BEGIN IMMEDIATE`/回滚/可重入；JSON 防抖合并）+ 联合索引 `idx_items_source_kind`/`idx_shows_source` + 单事务入库；`library-scan-progress`（200ms 节流）、`library:scan-cancel`/`library:scrape-cancel`（AbortController + 状态锁复位）、`library:set-season-watched`（隐私门禁 + 事务批量）、preload `INVOKE_CHANNELS` + `ipcMain.handle`（catalog/show/item/continue 与 send/on 并存）。
+- 验证：`npm run compile` ✅；`npm test` **321/321**（16 项新增：并发扫描一致性/中止、事务提交/回滚/重入/JSON 防抖、刮削延迟去重/图片池上限/运行中取消/预中止零网络、IPC 白名单隔离）；打包实例 CDP 冒烟——扫描进度推送与取消链路、`invoke('library:show'|'library:catalog'|'library:continue')` 全通、未白名单 invoke 正确拒绝、页面 112 卡无回归、控制台 0 报错。
+- Windows x64：`FNMedia_3.6.3_win_x64.exe` SHA256 `B2A1E75C7968693F425AE412F0E2F0E653F25AD9EDD79A9B52769F8D54FAB41F`
+- 已知边界：WebDAV 在途扫描暂不支持中止（本地扫描器支持 signal），取消在当前源完成后于下一源边界生效；活动卡收起时同步复位取消按钮。
+
 ### 3.6.2（Batch M：视觉集中纠偏）
 - 日期：2026-12-05 · 分支：`feature/ui-visual-polish`（`730e474`，已合入 `ui2-integration`/`main`）
 - 内容：顶部三层结构（独立 38px 标题栏 / 内容区大标题 / 单行 34px 胶囊工具栏，移除与侧边栏重复控件）；继续观看卡 258px + 渐变遮罩 + 右下角磨砂播放钮 + 隐藏滚动条；海报卡单枚右上角标、收藏星标悬停显隐、50px 磨砂播放钮；统一 28px 玻璃与 Apple 色板间距。
