@@ -2,10 +2,16 @@
 
 const NO_POSTER_ICON = '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="1.8" y="2.5" width="12.4" height="11" rx="2" stroke="currentColor" stroke-width="1.4"/><path d="M4.6 2.5v11M11.4 2.5v11M1.8 5.8h2.8M1.8 10.2h2.8M11.4 5.8h2.8M11.4 10.2h2.8" stroke="currentColor" stroke-width="1.4"/></svg>';
 
-function posterHtml(path, title) {
-    return path
-        ? `<img class="lazy" src="${ClassicUtils.fileUrl(path)}" loading="lazy" alt="">`
-        : `<div class="no-poster"><span class="no-poster-icon">${NO_POSTER_ICON}</span><span class="no-poster-name">${ClassicUtils.escapeHtml(title || '')}</span></div>`;
+/**
+ * 无海报占位：居中胶片图标；片名是否居中显示由 options.hideName 控制
+ * （「继续观看」卡的片名在左下角 continue-meta，占位卡不再重复显示）。
+ */
+function posterHtml(path, title, options = {}) {
+    if (path) {
+        return `<img class="lazy" src="${ClassicUtils.fileUrl(path)}" loading="lazy" alt="">`;
+    }
+    const nameHtml = options.hideName ? '' : `<span class="no-poster-name">${ClassicUtils.escapeHtml(title || '')}</span>`;
+    return `<div class="no-poster"><span class="no-poster-icon">${NO_POSTER_ICON}</span>${nameHtml}</div>`;
 }
 
 function progressHtml(percent, staticBar = false) {
@@ -62,7 +68,7 @@ function buildContinueRow(entry) {
     const remaining = remainingText(state);
     card.innerHTML = `
         <div class="continue-thumb">
-            ${posterHtml(item.backdropPath || item.posterPath, item.title)}
+            ${posterHtml(item.backdropPath || item.posterPath, item.title, { hideName: true })}
             <div class="continue-meta">
                 <div class="continue-name">${ClassicUtils.escapeHtml(title)}</div>
                 <div class="continue-sub">${remaining ? `<span class="continue-remaining">${ClassicUtils.escapeHtml(remaining)}</span>` : ''}<span class="continue-sub-text">${ClassicUtils.escapeHtml(sub)}</span></div>
@@ -349,6 +355,21 @@ function countTotal(extra) {
 function updateCounts() {
     if (AppState.countsTimer) clearTimeout(AppState.countsTimer);
     AppState.countsTimer = setTimeout(() => {
+        // 隐私模式：分类查询无效（公开分类徽标已由 CSS 隐藏），只更新 全部 / 收藏；
+        // countContinue 由 loadContinue 单独刷新
+        if (AppState.privacy) {
+            Promise.all([
+                countTotal({}),
+                countTotal({ favorite: true }),
+            ]).then(([all, favorites]) => {
+                const allBadge = document.getElementById('countAll');
+                if (allBadge) allBadge.textContent = all > 0 ? String(all) : '';
+                const favBadge = document.getElementById('countFavorites');
+                if (favBadge) favBadge.textContent = favorites > 0 ? String(favorites) : '';
+                if (typeof updateNavTitles === 'function') updateNavTitles();
+            });
+            return;
+        }
         Promise.all([
             countTotal({}),
             countTotal({ category: 'movie' }),

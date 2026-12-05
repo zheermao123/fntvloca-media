@@ -197,7 +197,8 @@ function setPrivacyMode(enabled) {
     document.body.classList.toggle('privacy-mode', enabled);
     closeDetail();
     closeModal();
-    setActiveNav(enabled ? 'privacy' : 'all');
+    // 隐私库内的目录视图仍挂在高亮「全部媒体」下（分段控件由下方两条规则单独点亮）
+    setActiveNav('all');
     if (filterMenus.watched) syncFilters();
     refreshAll();
 }
@@ -249,10 +250,12 @@ function showPrivacyModal(isSetup) {
     });
 }
 
+/** 上锁并退出隐私库：返回 Promise，完成后才切回公开视图（调用方据此避免竞态） */
 function exitPrivacyMode() {
-    ClassicIPC.requestQueued('library:privacy-lock', undefined, 'library:privacy-result').then(() => {
+    return ClassicIPC.requestQueued('library:privacy-lock', undefined, 'library:privacy-result').then((res) => {
         setPrivacyMode(false);
-        toast('已退出隐私模式');
+        toast(res?.success ? '已退出隐私模式' : (res?.error || '已退出隐私模式'), !res?.success);
+        return res;
     });
 }
 
@@ -319,7 +322,7 @@ function initEvents() {
             // 系统入口走弹窗，不切换目录视图
             if (nav === 'sources') { openSourcesModal(); return; }
             if (nav === 'settings') { openSettingsModal(); return; }
-            if (AppState.privacy) exitPrivacyMode();
+            // 隐私库内切换目录/视图保持隐私态（catalogView/historyView 均透传 private 标记）
             loadNavItem(nav);
         });
     });
@@ -329,7 +332,11 @@ function initEvents() {
                 if (!AppState.privacy) requestPrivacyEntry();
                 return;
             }
-            if (AppState.privacy) exitPrivacyMode();
+            if (AppState.privacy) {
+                // 切回「媒体库」：先完成上锁，再回到公开视图，避免公开条目在未上锁时抢先渲染
+                exitPrivacyMode().then(() => loadNavItem(item.dataset.nav));
+                return;
+            }
             loadNavItem(item.dataset.nav);
         });
     });
@@ -361,6 +368,11 @@ function initEvents() {
     });
 
     buildToolbarControls();
+
+    // 隐私横幅「锁定并退出」
+    document.getElementById('privacyExit').addEventListener('click', () => {
+        exitPrivacyMode();
+    });
 
     document.getElementById('continuePrev').addEventListener('click', () => {
         document.getElementById('continueRow').scrollBy({ left: -560, behavior: 'smooth' });
