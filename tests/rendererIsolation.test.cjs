@@ -53,6 +53,16 @@ test('preload allowlist registers real channel pairs including the three known g
     }
 });
 
+test('preload exposes privacy change-password and auto-lock channels, reset removed', () => {
+    const preload = fs.readFileSync(
+        path.join(__dirname, '..', 'dest', 'preload', 'index.js'),
+        'utf8',
+    );
+    assert.ok(preload.includes('library:privacy-change-password'), '缺少修改密码通道（发送白名单）');
+    assert.ok(preload.includes('library:privacy-auto-locked'), '缺少自动上锁事件（接收白名单）');
+    assert.ok(!preload.includes('library:privacy-reset'), 'privacy-reset 绕过通道应从白名单移除');
+});
+
 test('preload once listener wrapper cleans its wrapped listener', () => {
     const preload = fs.readFileSync(
         path.join(__dirname, '..', 'dest', 'preload', 'index.js'),

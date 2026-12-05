@@ -26,7 +26,7 @@ const SEND_CHANNELS = new Set([
     'library:test-source', 'library:update-source', 'library:history',
     'library:scan-cancel', 'library:scrape-cancel', 'library:set-season-watched',
     'library:privacy-begin', 'library:privacy-set-password', 'library:privacy-unlock',
-    'library:privacy-lock', 'library:privacy-reset',
+    'library:privacy-lock', 'library:privacy-change-password',
 ]);
 /** 受控 invoke/handle 通道：高频查询走请求-响应语义，避免 send/once 竞态覆盖 */
 const INVOKE_CHANNELS = new Set([
@@ -50,6 +50,7 @@ const RECEIVE_CHANNELS = new Set([
     'library:privacy-state', 'library:privacy-result',
     'library:ui-prefs-info', 'library:open-folder-done',
     'library-scan-progress', 'library:season-watched-set',
+    'library:privacy-auto-locked',
 ]);
 type PageListener = (...args: unknown[]) => void;
 const listenerWrappers = new Map<string, Map<PageListener, (...args: unknown[]) => void>>();

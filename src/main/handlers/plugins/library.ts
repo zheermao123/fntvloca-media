@@ -34,6 +34,7 @@ import {
     setPrivacyUnlocked,
     takeContinueByVisibility,
     verifyPrivacyPassword,
+    changePrivacyPassword,
 } from '../../../modules/library/privacy';
 
 /**
@@ -475,6 +476,10 @@ function init(): void {
     ) => {
         try {
             const isPrivate = payload?.private === true;
+            // 隐私源必须先解锁隐私模式才能添加，防止未解锁时直接创建隐藏源
+            if (isPrivate && !isPrivacyUnlocked()) {
+                throw new Error('需要解锁隐私模式后才能添加隐私源');
+            }
             if (payload?.type === 'webdav') {
                 const url = (payload.url ?? '').trim();
                 if (!url) {
@@ -567,19 +572,32 @@ function init(): void {
         })();
     });
 
+    registerHandler('library:privacy-change-password', (event: IpcMainEvent, payload?: { oldPassword?: string; newPassword?: string }) => {
+        void (async () => {
+            try {
+                const result = changePrivacyPassword({
+                    oldPassword: payload?.oldPassword,
+                    newPassword: payload?.newPassword,
+                    currentHash: fnConfig.getPrivacyPasswordHash(),
+                    unlocked: isPrivacyUnlocked(),
+                });
+                if (!result.ok) {
+                    if (result.delayMs) {
+                        await sleep(result.delayMs);
+                    }
+                    throw new Error(result.error);
+                }
+                fnConfig.setPrivacyPasswordHash(result.hash);
+                reply(event, 'library:privacy-result', { success: true, changed: true });
+            } catch (error) {
+                reply(event, 'library:privacy-result', { success: false, error: error instanceof Error ? error.message : String(error) });
+            }
+        })();
+    });
+
     registerHandler('library:privacy-lock', (event: IpcMainEvent) => {
         setPrivacyUnlocked(false);
         reply(event, 'library:privacy-result', { success: true, unlocked: false });
-    });
-
-    registerHandler('library:privacy-reset', (event: IpcMainEvent) => {
-        try {
-            fnConfig.setPrivacyPasswordHash(null);
-            setPrivacyUnlocked(false);
-            reply(event, 'library:privacy-result', { success: true, unlocked: false, reset: true });
-        } catch (error) {
-            reply(event, 'library:privacy-result', { success: false, error: error instanceof Error ? error.message : String(error) });
-        }
     });
 
     registerHandler('library:set-source-category', (event: IpcMainEvent, payload: { id?: string; category?: string }) => {
@@ -588,6 +606,10 @@ function init(): void {
             const source = id ? store.getSource(id) : null;
             if (!source) {
                 throw new Error('媒体源不存在');
+            }
+            // 隐私源的属性修改必须先解锁隐私模式
+            if (isPrivateSource(source) && !isPrivacyUnlocked()) {
+                throw new Error('需要解锁隐私模式');
             }
             const category = normalizeCategory(payload?.category);
             if (!category) {
@@ -645,6 +667,11 @@ function init(): void {
             if (!id) {
                 throw new Error('缺少源 ID');
             }
+            // 隐私源的删除必须先解锁隐私模式，防止未解锁时探测并移除隐藏源
+            const target = store.getSource(id);
+            if (target && isPrivateSource(target) && !isPrivacyUnlocked()) {
+                throw new Error('需要解锁隐私模式');
+            }
             store.removeSource(id);
             reply(event, 'library:source-removed', { success: true });
         } catch (error) {
@@ -687,7 +714,14 @@ function init(): void {
             if (sort === 'title' || sort === 'year' || sort === 'recentPlayed' || sort === 'added') query.sort = sort;
             if (typeof payload.limit === 'number') query.limit = payload.limit;
             if (typeof payload.offset === 'number') query.offset = payload.offset;
-            reply(event, 'library:items-info', { items: store.listItems(query) });
+            // 隐私门禁：隐私条目仅在「显式请求隐私 且 已解锁」时返回；
+            // 未解锁请求隐私直接返回空数组，公开查询则剔除隐私条目
+            const wantPrivate = payload.private === true;
+            const unlocked = isPrivacyUnlocked();
+            const items = store
+                .listItems(query)
+                .filter((item) => (itemIsPrivate(item.sourceId) ? wantPrivate && unlocked : !wantPrivate));
+            reply(event, 'library:items-info', { items });
         } catch (error) {
             log.error('[library] 查询条目失败:', error);
             reply(event, 'library:items-info', { items: [] });
@@ -870,10 +904,18 @@ function init(): void {
     registerHandler('library:set-watched', (event: IpcMainEvent, payload: { id?: string; watched?: boolean }) => {
         try {
             const id = payload?.id ?? '';
+            const item = store.getItem(id);
+            if (!item) {
+                throw new Error('条目不存在');
+            }
+            // 隐私条目的观看状态变更必须先解锁隐私模式
+            if (itemIsPrivate(item.sourceId) && !isPrivacyUnlocked()) {
+                throw new Error('需要解锁隐私模式');
+            }
             store.setWatched(id, payload?.watched !== false);
             reply(event, 'library:watched-set', { success: true });
         } catch (error) {
-            reply(event, 'library:watched-set', { success: false, error: String(error) });
+            reply(event, 'library:watched-set', { success: false, error: error instanceof Error ? error.message : String(error) });
         }
     });
 

@@ -63,7 +63,9 @@ function buildContinueRow(entry) {
     const isEpisode = item.kind === 'episode';
     const title = isEpisode && showTitle ? showTitle : ClassicUtils.displayTitle(item);
     const sub = isEpisode
-        ? `S${String(item.season ?? 0).padStart(2, '0')}E${String(item.episode ?? 0).padStart(2, '0')} ${item.episodeTitle || item.title}`
+        ? (AppState.privacy
+            ? (item.episodeTitle || item.title || '')
+            : `S${String(item.season ?? 0).padStart(2, '0')}E${String(item.episode ?? 0).padStart(2, '0')} ${item.episodeTitle || item.title}`)
         : (item.year ? String(item.year) : '');
     const remaining = remainingText(state);
     card.innerHTML = `
@@ -106,8 +108,7 @@ function loadContinue() {
         section.style.display = entries.length ? '' : 'none';
         row.replaceChildren(...entries.map(buildContinueRow));
         const badge = document.getElementById('countContinue');
-        if (badge) badge.textContent = entries.length ? String(entries.length) : '';
-        if (typeof updateNavTitles === 'function') updateNavTitles();
+        if (badge) badge.remove();
         row.onscroll = updateContinueArrows;
         updateContinueArrows();
     });
@@ -120,7 +121,8 @@ function buildSeasonCard(entry) {
     card.className = 'card';
     card.dataset.showId = entry.show.id;
     card.dataset.season = entry.season;
-    const showLabel = entry.seasonCount > 1 || entry.season !== 1;
+    // 隐私库：单源即一部剧，第 1 季角标无意义，直接展示文件夹名
+    const showLabel = !AppState.privacy && (entry.seasonCount > 1 || entry.season !== 1);
     // 右上角最多 1 枚角标：剧集季只显「第 X 季」，其余信息进副标题
     const badge = showLabel ? `<span class="mini-badge">第 ${entry.season} 季</span>` : '';
     const subParts = [
@@ -363,8 +365,7 @@ function countTotal(extra) {
 function updateCounts() {
     if (AppState.countsTimer) clearTimeout(AppState.countsTimer);
     AppState.countsTimer = setTimeout(() => {
-        // 隐私模式：分类查询无效（公开分类徽标已由 CSS 隐藏），只更新 全部 / 收藏；
-        // countContinue 由 loadContinue 单独刷新
+        // 隐私模式：分类查询无效（公开分类徽标已由 CSS 隐藏），只更新 全部 / 收藏
         if (AppState.privacy) {
             Promise.all([
                 countTotal({}),

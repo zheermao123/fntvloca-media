@@ -31,7 +31,6 @@ const NAV_COUNT_BADGES = {
     tv: 'countTv',
     anime: 'countAnime',
     others: 'countOthers',
-    continue: 'countContinue',
     favorites: 'countFavorites',
 };
 
@@ -165,12 +164,6 @@ function loadNavItem(name) {
     setActiveNav(name);
     document.getElementById('historyView').style.display = 'none';
     document.getElementById('emptyHint').textContent = '媒体库为空，请先在「源管理」中添加本地文件夹或 WebDAV 并扫描。';
-    if (name === 'continue') {
-        setActiveNav('all');
-        loadItems();
-        setTimeout(() => document.getElementById('continueSection').scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
-        return;
-    }
     if (name === 'history') {
         AppState.category = 'all';
         AppState.favorite = 'all';
@@ -193,10 +186,48 @@ function loadNavItem(name) {
 
 /* ---------- 隐私模式（M4 验收：锁定后立即清理隐私 DOM 与状态） ---------- */
 
+/* ---------- 修改隐私密码（仅已解锁态可用） ---------- */
+
+function showChangePasswordModal() {
+    const overlay = document.getElementById('modalOverlay');
+    const panel = document.getElementById('modalPanel');
+    overlay.classList.add('open');
+    panel.innerHTML = `
+        <div class="modal-head"><h3>修改隐私密码</h3><button id="closeModal">取消</button></div>
+        <div class="form-row"><label>原密码</label><input id="privacyOldPassword" type="password" autocomplete="current-password"></div>
+        <div class="form-row"><label>新密码（至少 4 位）</label><input id="privacyNewPassword" type="password" autocomplete="new-password"></div>
+        <div class="form-row"><label>确认新密码</label><input id="privacyNewPassword2" type="password" autocomplete="new-password"></div>
+        <div class="modal-foot"><button id="privacyChangeSubmit" class="primary">保存新密码</button></div>`;
+    panel.querySelector('#closeModal').addEventListener('click', closeModal);
+    const submit = async () => {
+        const oldPassword = panel.querySelector('#privacyOldPassword').value;
+        const newPassword = panel.querySelector('#privacyNewPassword').value;
+        const confirmPassword = panel.querySelector('#privacyNewPassword2').value;
+        if (newPassword.length < 4) return toast('新密码至少 4 位', true);
+        if (newPassword !== confirmPassword) return toast('两次输入的新密码不一致', true);
+        if (newPassword === oldPassword) return toast('新密码不能与原密码相同', true);
+        const result = await ClassicIPC.requestQueued('library:privacy-change-password', { oldPassword, newPassword }, 'library:privacy-result');
+        if (result?.success) {
+            closeModal();
+            toast('隐私密码已修改');
+        } else {
+            toast(result?.error || '修改失败', true);
+        }
+    };
+    panel.querySelector('#privacyChangeSubmit').addEventListener('click', submit);
+    panel.querySelector('#privacyNewPassword2').addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') submit();
+    });
+    panel.querySelector('#privacyOldPassword').focus();
+}
+
 function setPrivacyMode(enabled) {
     AppState.privacy = enabled;
     document.body.classList.toggle('privacy-mode', enabled);
     if (!enabled) AppState.nav = 'all';
+    // 隐私态下「媒体源」入口显性化为「隐私源管理」
+    const sourcesLabel = document.querySelector('.nav-item[data-nav="sources"] .nav-label');
+    if (sourcesLabel) sourcesLabel.textContent = enabled ? '隐私源管理' : '媒体源';
     closeDetail();
     closeModal();
     // 隐私库内的目录视图仍挂在高亮「全部媒体」下（分段控件由下方两条规则单独点亮）
@@ -220,8 +251,8 @@ function showPrivacyModal(isSetup) {
         <div class="modal-head"><h3>${isSetup ? '设置隐私模式密码' : '进入隐私模式'}</h3><button id="closeModal">取消</button></div>
         <div class="form-row"><label>${isSetup ? '密码（至少 4 位）' : '密码'}</label><input id="privacyPassword" type="password" autocomplete="${isSetup ? 'new-password' : 'current-password'}"></div>
         ${isSetup ? '<div class="form-row"><label>确认密码</label><input id="privacyPassword2" type="password" autocomplete="new-password"></div>' : ''}
+        ${isSetup ? '' : '<div class="detail-overview">忘记密码？可删除用户目录 <b>.fntv/config.json</b> 中的 privacyPasswordHash 字段后重启应用重设。</div>'}
         <div class="modal-foot">
-            ${isSetup ? '' : '<button id="privacyReset" class="danger">重置密码</button>'}
             <button id="privacyUnlock" class="primary">${isSetup ? '保存并进入' : '解锁'}</button>
         </div>`;
     panel.querySelector('#closeModal').addEventListener('click', closeModal);
@@ -244,11 +275,6 @@ function showPrivacyModal(isSetup) {
     panel.querySelector('#privacyUnlock').addEventListener('click', unlock);
     panel.querySelector('#privacyPassword').addEventListener('keydown', (event) => {
         if (event.key === 'Enter') unlock();
-    });
-    panel.querySelector('#privacyReset')?.addEventListener('click', async () => {
-        const result = await ClassicIPC.requestQueued('library:privacy-reset', undefined, 'library:privacy-result');
-        toast(result?.success ? '密码已清除，重启后重新设置' : result?.error || '重置失败', !result?.success);
-        if (result?.success) closeModal();
     });
 }
 
@@ -324,6 +350,7 @@ function initEvents() {
             // 系统入口走弹窗，不切换目录视图
             if (nav === 'sources') { openSourcesModal(); return; }
             if (nav === 'settings') { openSettingsModal(); return; }
+            if (nav === 'change-password') { showChangePasswordModal(); return; }
             // 隐私库内切换目录/视图保持隐私态（catalogView/historyView 均透传 private 标记）
             loadNavItem(nav);
         });
@@ -331,7 +358,9 @@ function initEvents() {
     document.querySelectorAll('.ios-seg button').forEach((item) => {
         item.addEventListener('click', () => {
             if (item.dataset.privacy === 'true') {
+                // 分段开关语义：公开态点击进入隐私库；隐私态再次点击 = 锁定并退出
                 if (!AppState.privacy) requestPrivacyEntry();
+                else exitPrivacyMode();
                 return;
             }
             if (AppState.privacy) {
@@ -370,11 +399,6 @@ function initEvents() {
     });
 
     buildToolbarControls();
-
-    // 隐私横幅「锁定并退出」
-    document.getElementById('privacyExit').addEventListener('click', () => {
-        exitPrivacyMode();
-    });
 
     document.getElementById('continuePrev').addEventListener('click', () => {
         document.getElementById('continueRow').scrollBy({ left: -560, behavior: 'smooth' });
@@ -432,6 +456,13 @@ function initEvents() {
     bindTaskActivity();
 
     IPC.on('library-playback-ended', () => refreshAll());
+    // 系统锁屏 / 休眠 / 最小化到托盘触发的自动上锁：立即切回公开库并清空隐私 DOM
+    IPC.on('library:privacy-auto-locked', () => {
+        if (AppState.privacy) {
+            setPrivacyMode(false);
+            toast('系统已锁定或休眠，隐私库已自动上锁');
+        }
+    });
     IPC.on('library-scrape-progress', (_event, progress) => updateScrapeActivity(progress));
     IPC.on('library-scrape-done', (_event, res) => {
         const button = document.getElementById('scrapeBtn');

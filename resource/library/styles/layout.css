@@ -300,40 +300,7 @@ body.theme-light #toolbar .toolbar-seg button.active { background: #ffffff; }
     margin: 2px 0 18px;
 }
 
-/* ---------- 隐私库横幅（醒目提示 + 锁定并退出） ---------- */
-#privacyBanner {
-    display: none;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin: 0 0 16px;
-    padding: 10px 14px;
-    border: .5px solid color-mix(in srgb, var(--accent) 45%, var(--hairline));
-    border-radius: var(--radius-wide);
-    background: var(--accent-soft);
-}
-body.privacy-mode #privacyBanner { display: flex; }
-.privacy-banner-text {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--text);
-    min-width: 0;
-}
-.privacy-banner-exit {
-    height: 30px;
-    padding: 0 14px;
-    border: none;
-    border-radius: 999px;
-    background: var(--accent);
-    color: #fff;
-    font-weight: 600;
-    cursor: pointer;
-    white-space: nowrap;
-    flex-shrink: 0;
-}
-.privacy-banner-exit:hover { background: var(--accent-hover); }
-
-/* ---------- 隐私模式：隐藏公开库专属入口与联网刮削入口 ---------- */
+/* ---------- 隐私模式：隐藏公开库专属入口与联网刮削入口，显示隐私专属入口 ---------- */
 body.privacy-mode .nav-item[data-nav="home"],
 body.privacy-mode .nav-item[data-nav="movies"],
 body.privacy-mode .nav-item[data-nav="tv"],
@@ -341,6 +308,9 @@ body.privacy-mode .nav-item[data-nav="anime"],
 body.privacy-mode .nav-item[data-nav="others"],
 body.privacy-mode .nav-item[data-nav="settings"],
 body.privacy-mode #scrapeBtn { display: none; }
+/* 「修改密码」仅隐私模式显示 */
+.nav-item[data-nav="change-password"] { display: none; }
+body.privacy-mode .nav-item[data-nav="change-password"] { display: flex; }
 
 .content-section { margin-bottom: 26px; }
 .section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }

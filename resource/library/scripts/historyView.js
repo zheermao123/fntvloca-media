@@ -18,8 +18,9 @@ function buildHistoryRow(entry) {
     const row = document.createElement('div');
     row.className = 'list-card';
     row.dataset.itemId = entry.itemId;
+    // 隐私库：直接展示视频文件名，不加 SxxExx 前缀
     const label = entry.kind === 'episode'
-        ? `S${String(entry.season ?? 0).padStart(2, '0')}E${String(entry.episode ?? 0).padStart(2, '0')} ${entry.episodeTitle || ''}`
+        ? (AppState.privacy ? (entry.episodeTitle || '视频') : `S${String(entry.season ?? 0).padStart(2, '0')}E${String(entry.episode ?? 0).padStart(2, '0')} ${entry.episodeTitle || ''}`)
         : '电影';
     row.innerHTML = `
         <span></span>

@@ -106,7 +106,7 @@ function addSourceForm(panel) {
     let pickedPaths = [];
     const shell = document.createElement('div');
     shell.innerHTML = `
-        <div class="section-head"><div class="section-title" style="font-size:16px">新增媒体源</div></div>
+        <div class="section-head"><div class="section-title" style="font-size:16px">${AppState.privacy ? '新增隐私源' : '新增媒体源'}</div></div>
         <div class="ios-seg" id="sourceTypeSeg" style="width:230px">
             <button data-type="local" class="active">本地文件夹</button>
             <button data-type="webdav">WebDAV</button>
