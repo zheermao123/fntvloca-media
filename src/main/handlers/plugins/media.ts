@@ -22,7 +22,7 @@ import { isPrivateSource } from '../../../modules/library/sourceCategory';
 import { isPrivacyUnlocked } from '../../../modules/library/privacy';
 import { getLibraryStore } from '../../../modules/library/libraryService';
 import { decryptSecret } from '../../../modules/library/credentials';
-import { buildLibraryPlaylist, directPlayLinkForFile, findSidecarSubtitles, isDirectPlaybackFile } from '../../../modules/library/playback';
+import { buildLibraryPlaylist, directPlayLinkForFile, findSidecarSubtitles, hasWatchedEntry, isDirectPlaybackFile } from '../../../modules/library/playback';
 import type { LibraryPlayEntry } from '../../../modules/library/playback';
 import type { LibraryStore } from '../../../modules/library/store';
 
@@ -675,6 +675,12 @@ async function startLibraryPlayback({ itemId }: LibraryPlayRequest): Promise<voi
     }
 
     const mpvArgs = buildMpvArgs();
+    // 播放列表包含已看完条目时：显式从片头开始，禁用 MPV 的
+    // save-position-on-quit 位置恢复（重看会自动跳到≈片尾）
+    if (hasWatchedEntry(store, validEntries)) {
+        mpvArgs.push('--start=0');
+        log.info('[library] 播放列表包含已看完条目：--start=0，重看从片头开始');
+    }
     if (isPrivatePlayback) {
         // 隐私内容禁用弹幕插件：不发起任何弹幕库请求，也不会弹"HTTP 请求失败"提示
         mpvArgs.push('--script-opts-add=uosc_danmaku-enabled=no');

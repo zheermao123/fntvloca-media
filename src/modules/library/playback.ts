@@ -136,6 +136,19 @@ export function buildLibraryPlaylist(store: LibraryStore,
     return { entries: [toEntry(store, item, '', readStrm)], currentIndex: 0 };
 }
 
+/**
+ * 播放列表中是否包含「已看完」条目：
+ * 捆绑 MPV 配置了 save-position-on-quit=yes，重看已看完条目时 MPV 会自动恢复
+ * 上次退出位置（≈片尾），表现为"自动跳过"。此时需向 MPV 追加 --start=0
+ * 显式从片头开始（未看完条目的续播由 seekWithRetry 覆盖，行为不变）。
+ */
+export function hasWatchedEntry(
+    store: Pick<LibraryStore, 'getWatchState'>,
+    entries: readonly { itemGuid: string }[]
+): boolean {
+    return entries.some((entry) => store.getWatchState(entry.itemGuid)?.watched === true);
+}
+
 const SUBTITLE_EXTENSIONS = new Set(['.srt', '.ass', '.ssa', '.sup', '.vtt', '.sub']);
 
 export async function findSidecarSubtitles(videoPath: string): Promise<string[]> {
