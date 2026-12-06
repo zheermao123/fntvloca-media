@@ -1,4 +1,4 @@
-﻿{
+{
     "name": "fntv",
     "version": "3.6.5",
     "description": "A fntv app built with Electron",
@@ -80,7 +80,7 @@
             "output": "release"
         },
         "icon": "build/icon.ico",
-        "productName": "椋炵墰褰辫",
+        "productName": "飞牛影视",
         "artifactName": "FNMedia_${version}_${os}_${arch}.${ext}",
         "appId": "com.qiaokes.fntv",
         "compression": "normal",
@@ -179,8 +179,8 @@
             "icon": "build/icon.png",
             "desktop": {
                 "entry": {
-                    "Name": "椋炵墰褰辫",
-                    "Comment": "椋炵墰褰辫鎾斁鍣?,
+                    "Name": "飞牛影视",
+                    "Comment": "飞牛影视播放器",
                     "Categories": "AudioVideo;Video;Player;"
                 }
             },
