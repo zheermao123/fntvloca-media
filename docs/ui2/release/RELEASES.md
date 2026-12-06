@@ -1,6 +1,29 @@
 # 飞牛影视正式 Release 记录
 
-## v3.6.4（当前正式版）
+## v3.6.5（当前正式版）
+
+- 发布日期：2026-12-06
+- Release：`https://github.com/zheermao123/fntvloca-media/releases/tag/v3.6.5`
+- Tag：`v3.6.5` → release 分支 merge commit `be7fa6f1`（workflow 自动打标）
+- PR：`#11`（`chore/release-3-6-5` → `release`：下拉菜单修复 + 版本号 + CHANGELOG）
+- 发布 CI：
+  - 构建 run `47594911891`（Windows/macOS/Linux 三平台构建与冒烟全部成功）
+  - 发布 run `47595202154`（`workflow_dispatch` `publish=true`，经 `environment: release` 审批后创建正式 Release）
+- 发布内容：修复自 v3.6.2 起下拉菜单被工具栏容器裁剪导致「全部 / 最近添加」及弹窗内下拉点击无反应的问题（列表挂载到页面根节点并按触发按钮定位），见 `CHANGELOG.md` v3.6.5。
+
+### 资产
+
+| 平台 | 文件 | 大小 |
+|---|---|---:|
+| Windows x64 | `FNMedia_3.6.5_win_x64.exe` | 139,683,614 |
+| macOS arm64 | `FNMedia_3.6.5_mac_arm64.dmg` | 139,738,740 |
+| macOS x64 | `FNMedia_3.6.5_mac_x64.dmg` | 144,915,382 |
+| Linux arm64 | `FNMedia_3.6.5_linux_arm64.AppImage` | 139,230,697 |
+| Linux x86_64 | `FNMedia_3.6.5_linux_x86_64.AppImage` | 139,440,085 |
+
+Windows x64 SHA256（发布资产实测）：`EDE430B2105AA4816C077EC4A8CE80498C4C1D78C67975ED32C744E87D3C9991`
+
+## v3.6.4（历史正式版）
 
 - 发布日期：2026-12-05
 - Release：`https://github.com/zheermao123/fntvloca-media/releases/tag/v3.6.4`
@@ -9,6 +32,7 @@
 - 发布 CI：
   - 构建 run `47526429059`（Windows/macOS/Linux 三平台构建与冒烟全部成功）
   - 发布 run `47526799137`（`workflow_dispatch` `publish=true`，正式 Release 创建成功）
+- 已知问题：工具栏「全部 / 最近添加」及弹窗内自定义下拉被容器裁剪、点击无反应（自 v3.6.2 起），已在 **v3.6.5** 修复。
 - 发布内容：classic（iOS 风格重写版）为默认页面、三端统一红绿灯与 Apple 控件、隐私库加固（修改密码 / 自动上锁 / 后端门禁 / 重置绕过移除）、隐私库上下文视图修复、继续观看独立视图、刮削引擎并发与取消、扫描并发与取消、存储事务与联合索引、打包版 Proxy 绝对路径修复等，见 `CHANGELOG.md` v3.6.4–v3.5.8。
 
 ### 资产
